@@ -1,0 +1,254 @@
+[
+  {
+    "english": "'Game' profile",
+    "french": "Profil « Jeu »"
+  },
+  {
+    "english": "'Work' profile",
+    "french": "Profil « Travail »"
+  },
+  {
+    "english": "Clear memory cache now",
+    "french": "Vider le cache mémoire maintenant"
+  },
+  {
+    "english": "Clear memory cache when it runs short",
+    "french": "Vider le cache mémoire lorsque la mémoire disponible devient insuffisante"
+  },
+  {
+    "english": "Block unneeded shell processes",
+    "french": "Bloquer les processus shell inutiles"
+  },
+  {
+    "english": "One updater through winget",
+    "french": "Un seul programme de mise à jour via winget"
+  },
+  {
+    "english": "Defender exclusions for builds and games",
+    "french": "Exclusions Defender pour les compilations et les jeux"
+  },
+  {
+    "english": "Faster NTFS",
+    "french": "NTFS plus rapide"
+  },
+  {
+    "english": "Block ads (hosts)",
+    "french": "Bloquer les publicités (fichier hosts)"
+  },
+  {
+    "english": "Less background work",
+    "french": "Réduire les tâches en arrière-plan"
+  },
+  {
+    "english": "Turn off VBS and memory integrity",
+    "french": "Désactiver VBS et l’intégrité de la mémoire"
+  },
+  {
+    "english": "Stops Windows Update, BITS, Delivery Optimization, printing, telemetry; closes OneDrive, Teams, Dropbox, Google Drive, Phone Link, widgets; while it is on, background programs that use over half a core get efficiency mode (needs the topbar). 'Disable' starts everything again.",
+    "french": "Arrête Windows Update, BITS, Delivery Optimization, l’impression et la télémétrie ; ferme OneDrive, Teams, Dropbox, Google Drive, Phone Link et les widgets. Tant que cette option est activée, les programmes en arrière-plan qui utilisent plus d’un demi-cœur passent en mode efficacité (nécessite la topbar). « Désactiver » redémarre tous les services et programmes."
+  },
+  {
+    "english": "Closes Steam, Epic, Battle.net, EA, Ubisoft, GOG, Overwolf, Xbox and Game Bar, stops their services. 'Disable' starts the launchers again.",
+    "french": "Ferme Steam, Epic, Battle.net, EA, Ubisoft, GOG, Overwolf, Xbox et Game Bar, et arrête leurs services. « Désactiver » relance les lanceurs."
+  },
+  {
+    "english": "Drops the standby list (cached file data nobody holds), like ISLC. Helps against stutter in games when no memory is free.",
+    "french": "Vide la liste d’attente (données de fichiers en cache non utilisées), comme ISLC. Réduit les saccades dans les jeux lorsque la mémoire libre est épuisée."
+  },
+  {
+    "english": "The topbar checks memory every 10 s and drops the cache when less than 5% (at least 512 MB) is free and the cache holds over 1 GB; at most once a minute.",
+    "french": "La topbar vérifie la mémoire toutes les 10 s et vide le cache lorsqu’il reste moins de 5 % de mémoire libre (au moins 512 Mo) et que le cache dépasse 1 Go ; au maximum une fois par minute."
+  },
+  {
+    "english": "The Windows Start menu, widgets and Phone Link do not start (topbar replaces them). Notifications and text input are not touched.",
+    "french": "Le menu Démarrer de Windows, les widgets et Phone Link ne démarrent pas (la topbar les remplace). Les notifications et la saisie de texte ne sont pas affectées."
+  },
+  {
+    "english": "Disables updater services and tasks of Adobe, Mozilla, Dropbox, CCleaner, Opera, Apple, Zoom, OneDrive; winget updates every app once a week. Browsers keep updating themselves.",
+    "french": "Désactive les services et tâches de mise à jour d’Adobe, Mozilla, Dropbox, CCleaner, Opera, Apple, Zoom et OneDrive ; winget met à jour chaque application une fois par semaine. Les navigateurs continuent à se mettre à jour eux-mêmes."
+  },
+  {
+    "english": "Defender stops scanning the caches of cargo, rustup, npm, pip, NuGet, Gradle and the Steam/Epic libraries, and cargo.exe and rustc.exe. Builds and game loading get faster, but those folders are not scanned.",
+    "french": "Defender cesse d’analyser les caches de cargo, rustup, npm, pip, NuGet et Gradle, les bibliothèques Steam/Epic, ainsi que cargo.exe et rustc.exe. Les compilations et le chargement des jeux sont plus rapides, mais ces dossiers ne sont plus analysés."
+  },
+  {
+    "english": "NTFS stops writing the last-access time on every read and creating 8.3 short names. Takes effect after a reboot.",
+    "french": "NTFS cesse d’écrire la date de dernier accès à chaque lecture et de créer des noms courts 8.3. La modification prend effet après redémarrage."
+  },
+  {
+    "english": "About 170 ad and tracker domains lead nowhere through the hosts file (Microsoft domains are left alone).",
+    "french": "Environ 170 domaines publicitaires et de suivi sont redirigés vers nulle part via le fichier hosts (les domaines Microsoft ne sont pas concernés)."
+  },
+  {
+    "english": "Store apps stay out of the background (closed ones send no notifications), Windows does not share updates with other PCs over your connection, startup apps start without the ~10 s delay.",
+    "french": "Les applications du Store restent hors arrière-plan (les applications fermées n’envoient plus de notifications), Windows ne partage pas les mises à jour avec d’autres PC via votre connexion et les applications de démarrage se lancent sans délai d’environ 10 s."
+  },
+  {
+    "english": "Games are usually 5-10% faster, but the kernel is less protected from malicious drivers (and Credential Guard is off, if it was on). After a reboot. Has no effect when VBS is locked in UEFI.",
+    "french": "Les jeux sont généralement 5 à 10 % plus rapides, mais le noyau est moins protégé contre les pilotes malveillants (et Credential Guard est désactivé s’il était actif). Prend effet après redémarrage. Sans effet si VBS est verrouillé dans l’UEFI."
+  },
+  {
+    "english": "administrator needed",
+    "french": "droits d’administrateur requis"
+  },
+  {
+    "english": "free {}, cache {}",
+    "french": "libre {}, cache {}"
+  },
+  {
+    "english": "no SeProfileSingleProcess right",
+    "french": "droit SeProfileSingleProcess manquant"
+  },
+  {
+    "english": "needs the topbar",
+    "french": "nécessite la topbar"
+  },
+  {
+    "english": "needs the topbar (no Start menu without it)",
+    "french": "nécessite la topbar (sans elle, le menu Démarrer est indisponible)"
+  },
+  {
+    "english": "no debloat.exe (reinstall the task manager)",
+    "french": "debloat.exe introuvable (réinstallez le Gestionnaire des tâches)"
+  },
+  {
+    "english": "already running",
+    "french": "déjà en cours d’exécution"
+  },
+  {
+    "english": "a one-time action: nothing to disable",
+    "french": "action ponctuelle : rien à désactiver"
+  },
+  {
+    "english": "{head}: error - {e}",
+    "french": "{head} : erreur — {e}"
+  },
+  {
+    "english": "NTSTATUS 0x{:08X}",
+    "french": "NTSTATUS 0x{ :08X}"
+  },
+  {
+    "english": "{} freed",
+    "french": "{} libérés"
+  },
+  {
+    "english": "on (works while the bar runs)",
+    "french": "activé (fonctionne tant que la barre est active)"
+  },
+  {
+    "english": "off",
+    "french": "désactivé"
+  },
+  {
+    "english": "on",
+    "french": "activé"
+  },
+  {
+    "english": "restored",
+    "french": "restauré"
+  },
+  {
+    "english": "{stopped} services stopped, {closed} processes closed",
+    "french": "{stopped} services arrêtés, {closed} processus fermés"
+  },
+  {
+    "english": "no profile was on",
+    "french": "aucun profil n’était activé"
+  },
+  {
+    "english": "{started} services and {launched} programs started again",
+    "french": "{started} services et {launched} programmes redémarrés"
+  },
+  {
+    "english": "{exe}: registry error {rc}",
+    "french": "{exe} : erreur de registre {rc}"
+  },
+  {
+    "english": "{n} processes blocked",
+    "french": "{n} processus bloqués"
+  },
+  {
+    "english": "{n} processes unblocked",
+    "french": "{n} processus débloqués"
+  },
+  {
+    "english": "SYSTEM",
+    "french": "SYSTEM"
+  },
+  {
+    "english": "Rule: '{}' (PID {}) used CPU > {:.0}% - priority lowered",
+    "french": "Règle : la priorité de '{}' (PID {}) a été réduite après une utilisation du processeur > { :.0} %"
+  },
+  {
+    "english": "'{}' (PID {}) has used more than {:.0}% CPU for {} s",
+    "french": "'{}' (PID {}) a utilisé plus de { :.0} % du processeur pendant {} s"
+  },
+  {
+    "english": "{} ({} pcs)",
+    "french": "{} ({} PC)"
+  },
+  {
+    "english": "CPU: '{}' averages {a:.0}% over the last 30 s (now {now:.0}%).",
+    "french": "Processeur : '{}' a une moyenne de {a :.0} % sur les 30 dernières s (actuellement {now :.0} %)."
+  },
+  {
+    "english": " The busiest svchost (PID {}) hosts services: {}.",
+    "french": " Le svchost le plus actif (PID {}) héberge les services : {}."
+  },
+  {
+    "english": "Memory is {:.0}% used. Biggest users: {}.",
+    "french": "La mémoire est utilisée à { :.0} %. Principaux consommateurs : {}."
+  },
+  {
+    "english": "Disk is {:.0}% busy (read+write {:.0} MB/s).",
+    "french": "Le disque est actif à { :.0} % (lecture + écriture : { :.0} Mo/s)."
+  },
+  {
+    "english": "Network: '{}' moves {:.1} MB/s - more than any other.",
+    "french": "Réseau : '{}' transfère { :.1} Mo/s, plus que tout autre processus."
+  },
+  {
+    "english": "Suspicious processes (high severity): {}. Hover the label in the 'Suspicious' column to see the reason.",
+    "french": "Processus suspects (gravité élevée) : {}. Survolez l’étiquette dans la colonne « Suspect » pour voir la raison."
+  },
+  {
+    "english": "CPU is almost fully used - sort processes by CPU to see the culprit.",
+    "french": "Le processeur est presque entièrement utilisé : triez les processus par processeur pour trouver le responsable."
+  },
+  {
+    "english": "Not responding: '{title}' ({name}). The window hangs: wait or end the task on the 'Processes' page.",
+    "french": "Ne répond pas : « {title} » ({name}). La fenêtre est bloquée : patientez ou terminez la tâche dans la page « Processus »."
+  },
+  {
+    "english": "Drivers took {:.1}% of CPU time (DPC {:.1}%, interrupts {:.1}%; normal is under 2%). This is what 'a driver slows the system down' looks like: crackling audio, jerky mouse, frame drops. Usually Wi-Fi/network, audio, graphics or USB drivers: update them or disable them one by one in Device Manager.",
+    "french": "Les pilotes ont consommé { :.1} % du temps processeur (DPC { :.1} %, interruptions { :.1} % ; la normale est inférieure à 2 %). Cela peut provoquer des grésillements audio, une souris saccadée ou des pertes d’images. Les pilotes Wi-Fi/réseau, audio, graphiques ou USB sont souvent en cause : mettez-les à jour ou désactivez-les un à un dans le Gestionnaire de périphériques."
+  },
+  {
+    "english": "The disk responds slowly: {:.0} ms per request at {:.0}% busy (an SSD normally takes a few ms). On an HDD apps and games load slowly; on an SSD check its health and free space.",
+    "french": "Le disque répond lentement : { :.0} ms par requête avec { :.0} % d’activité (un SSD met normalement quelques ms). Sur un HDD, les applications et les jeux se chargent lentement ; sur un SSD, vérifiez son état et l’espace libre."
+  },
+  {
+    "english": "Almost no free memory ({}) while the standby cache holds {}. In games this shows as stutter: use 'Clear memory cache' on the 'Speed' page.",
+    "french": "La mémoire libre est presque épuisée ({}) alors que le cache en attente contient {}. Dans les jeux, cela provoque des saccades : utilisez « Vider le cache mémoire » dans la page « Vitesse »."
+  },
+  {
+    "english": "All good: no process uses noticeably more than usual.",
+    "french": "Tout va bien : aucun processus n’utilise sensiblement plus de ressources que d’habitude."
+  },
+  {
+    "english": "Drivers are fine: DPC {:.1}%, interrupts {:.1}% of CPU time.",
+    "french": "Les pilotes fonctionnent normalement : DPC { :.1} %, interruptions { :.1} % du temps processeur."
+  },
+  {
+    "english": "Windows boot: last {} s ({}), {} s to the desktop. Before that: {} s.",
+    "french": "Démarrage de Windows : {} s au dernier démarrage ({}), {} s jusqu’au Bureau. Auparavant : {} s."
+  },
+  {
+    "english": "Windows boot: {} s ({}), {} s to the desktop.",
+    "french": "Démarrage de Windows : {} s ({}), {} s jusqu’au Bureau."
+  },
+  {
+    "english": " The worst slowdowns: {}. Disable them on the 'Startup' page ('Slows boot by' column).",
+    "french": " Les ralentissements les plus importants : {}. Désactivez-les dans la page « Démarrage » (colonne « Ralentit le démarrage de »)."
+  }
+]

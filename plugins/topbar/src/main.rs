@@ -24,6 +24,7 @@ mod widgets; // the mods' widgets on the bar
 mod hist;
 mod fly;
 mod file_manager;
+mod start_layout;
 mod quick;
 mod tray;
 mod status;
@@ -36,6 +37,7 @@ mod notif; // notifications under the calendar
 mod rem; // reminders of the calendar
 mod island; // the Dynamic Island: a collapsible pill / notch at the top of the screen
 mod thumbs;
+mod fit;
 mod preview_material;
 mod wmi;
 use {tray::*, status::*, run::*, shot::*, lang::*, settings::*};
@@ -75,15 +77,39 @@ fn rr(v: i32) -> i32 {
 }
 /// The bar sits at the top of the screen (by position setting or tiling theme).
 fn at_top() -> bool {
-    !vert() && (i18n::style::side() == i18n::style::Side::Top || style() == Style::Tiling)
+    !vert() && (i18n::style::side() == i18n::style::Side::Top || (style() == Style::Tiling && !dock()))
 }
 /// The bar stands on the left or right edge of the screen (its "width" is bar_h(), it spans the screen height).
 fn vert() -> bool {
     matches!(i18n::style::side(), i18n::style::Side::Left | i18n::style::Side::Right)
 }
-/// The floating dock (a pill in the middle of the bottom edge).
+/// Whether the bottom-edge bar uses the floating layout (always for Dock; otherwise only when autohide and the option are on).
+fn floats(s: Style, side: i18n::style::Side, autohide: bool, enabled: bool) -> bool {
+    side == i18n::style::Side::Bottom && (s == Style::Dock || (autohide && enabled))
+}
+fn floating_bar() -> bool {
+    style() != Style::Dock && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating())
+}
 fn dock() -> bool {
-    style() == Style::Dock && i18n::style::side() == i18n::style::Side::Bottom
+    floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating())
+}
+
+#[cfg(test)]
+mod floating_bar_tests {
+    use super::{i18n::style::Side, Style};
+
+    #[test]
+    fn floating_bar_is_gated_by_autohide_and_bottom_edge() {
+        assert!(super::floats(Style::Dock, Side::Bottom, false, false));
+        assert!(!super::floats(Style::Dock, Side::Top, true, true));
+        assert!(!super::floats(Style::Normal, Side::Bottom, false, true));
+        assert!(!super::floats(Style::Normal, Side::Bottom, true, false));
+        assert!(super::floats(Style::Normal, Side::Bottom, true, true));
+        assert!(super::floats(Style::Tiling, Side::Bottom, true, true));
+        assert!(!super::floats(Style::Normal, Side::Top, true, true));
+        assert!(!super::floats(Style::Normal, Side::Left, true, true));
+        assert!(!super::floats(Style::Normal, Side::Right, true, true));
+    }
 }
 /// Screen x of a side bar's current left edge, slid away by the show/hide animation.
 unsafe fn bar_x() -> i32 {
@@ -105,15 +131,53 @@ unsafe fn axis_len() -> i32 {
 fn dock_gap() -> i32 {
     if dock() { sc(8) } else { 0 }
 }
-/// Screen x and width of the bar: the whole screen, or the dock in the middle.
+/// Screen x and width of the bar: the whole screen, the dock, or a centered bar sized to its contents.
 unsafe fn bar_x_w() -> (i32, i32) {
     let cx = GetSystemMetrics(SM_CXSCREEN);
     if dock() {
-        let w = (cx * 3 / 5).max(sc(720)).min(cx);
-        ((cx - w) / 2, w)
+        let default_w = (cx * 3 / 5).max(sc(720));
+        let w = fit::dock_width(cx, default_w, fit_content_w(), sc(720), sc(240));
+        (fit::centered_x(cx, w), w)
+    } else if let Some(w) = fit_content_w() {
+        let w = fit::fitted_width(cx, w, sc(240));
+        (fit::centered_x(cx, w), w)
     } else {
         (0, cx)
     }
+}
+
+/// Natural width needed by the current buttons and the controls to their right.
+unsafe fn fit_content_w() -> Option<i32> {
+    if !fit::keep_natural_widths(opt(Opt::FitContent) != 0, floating_bar()) || vert() {
+        return None;
+    }
+    let size = i18n::style::bar_size() as usize % 3;
+    let icon_max = sc(44 + [-6, 0, 8][size]);
+    let label_max = sc(160 + [-12, 0, 20][size]);
+    let start_left = i18n::style::start_left();
+    let gap = sc(4);
+    let (compact_n, labeled_n) = if show_labels() {
+        let n = primary_n();
+        BTNS.with_borrow(|buttons| {
+            let labeled: Vec<bool> = buttons.iter().take(n).enumerate().map(|(i, b)| i > 0 && !b.wins.is_empty()).collect();
+            let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
+            let idle_pins = labeled.iter().skip(1).filter(|&&on| !on).count() as i32;
+            (lead_keys().len() as i32 + i32::from(!start_left) + idle_pins, labeled_n)
+        })
+    } else {
+        ((primary_n() as i32 + lead_keys().len() as i32 - i32::from(start_left)).max(0), 0)
+    };
+    // An icon-only button is drawn at `icon_px() + 2 * sc(8)` (`layout()`'s pitch), not at the bar-size icon slot:
+    // the icon size setting moves that number, and reserving the fixed slot left the row wider than the bar — the
+    // last buttons ran under the tray chevron and the widget pills (#540). This applies to compact buttons even when
+    // labels are enabled; labeled buttons are accounted for separately by `labeled_n` and `label_max` below.
+    let compact_w = fit::compact_width(icon_px(), sc(8));
+    let left = sc(GEAR_X.0)
+        + if start_left { compact_w + gap } else { 0 }
+        + if opt(Opt::NoGear) == 0 { sc(GEAR_X.1 + 6) } else { 0 };
+    let right = sc(6) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
+        + sc(4) + sys_w() + widgets::width() + sc(24) * tray_count() as i32 + sc(16);
+    Some(fit::content_width(compact_n, labeled_n, gap, compact_w, label_max, left, right))
 }
 /// Screen y of the bar's current top edge, slid away by the show/hide animation.
 unsafe fn bar_y() -> i32 {
@@ -232,8 +296,8 @@ fn appdata_file(name: &str) -> PathBuf {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim }
-pub(crate) const OPTS: [(Opt, &str); 24] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoPins, PinSize, StartWide, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, FitContent }
+pub(crate) const OPTS: [(Opt, &str); 28] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -251,6 +315,9 @@ pub(crate) const OPTS: [(Opt, &str); 24] = [
     (Opt::ClickPreview, "topbar-click-preview.txt"),
     (Opt::OwnMonitor, "topbar-own-monitor.txt"),
     (Opt::PrtScRegion, "topbar-prtsc-region.txt"),
+    (Opt::NoPins, "topbar-no-pins.txt"),
+    (Opt::PinSize, "topbar-pin-size.txt"),
+    (Opt::StartWide, "topbar-start-wide.txt"),
     (Opt::NoKill, "topbar-no-kill.txt"),
     (Opt::NeverCombine, "topbar-never-combine.txt"),
     (Opt::PreviewGlass, "topbar-preview-glass.txt"),
@@ -258,6 +325,7 @@ pub(crate) const OPTS: [(Opt, &str); 24] = [
     (Opt::Island, "topbar-island.txt"), // the Dynamic Island at the top of the screen
     (Opt::IslandNotch, "topbar-island-notch.txt"), // 1: hangs from the top edge like a notch instead of floating
     (Opt::IslandSlim, "topbar-island-slim.txt"), // 1: folds into a thin line when nothing is going on
+    (Opt::FitContent, "topbar-fit-content.txt"),
 ];
 static OPT_VALS: std::sync::OnceLock<[std::sync::atomic::AtomicU32; OPTS.len()]> = std::sync::OnceLock::new();
 
@@ -275,6 +343,10 @@ pub(crate) fn uncombine() -> bool {
 
 fn show_labels() -> bool {
     uncombine() && !vert()
+}
+
+fn fit_mode() -> bool {
+    fit::keep_natural_widths(opt(Opt::FitContent) != 0, floating_bar()) && !vert()
 }
 
 unsafe fn win_title(w: HWND) -> String {
@@ -1136,9 +1208,9 @@ unsafe fn place(hwnd: HWND) {
     let (x, w) = bar_x_w();
     // the dock has rounded corners, the other styles are a plain strip. DWM smooths them; a window region is a 1-bit mask
     // and left a staircase (#349), so the pill is only for Windows 10, which has no DWM rounding.
-    let corner: i32 = if dock() { 2 } else { 0 }; // DWMWA_WINDOW_CORNER_PREFERENCE: round / default
+    let corner: i32 = if dock() && style().square() { 1 } else if dock() { 2 } else { 0 }; // don't round / round / default
     let dwm = DwmSetWindowAttribute(hwnd, 33, &corner as *const i32 as _, 4) == 0;
-    SetWindowRgn(hwnd, if dock() && !dwm { CreateRoundRectRgn(0, 0, w + 1, bar_h() + 1, bar_h(), bar_h()) } else { null_mut() }, 1);
+    SetWindowRgn(hwnd, if dock() && !style().square() && !dwm { CreateRoundRectRgn(0, 0, w + 1, bar_h() + 1, bar_h(), bar_h()) } else { null_mut() }, 1);
     if vert() {
         SetWindowPos(hwnd, HWND_TOPMOST, bar_x(), 0, bar_h(), cy, SWP_NOACTIVATE | SWP_NOZORDER);
     } else {
@@ -2270,7 +2342,10 @@ impl Layout {
     }
 }
 
-pub(crate) fn compute_widths(avail: i32, gap: i32, compact_n: i32, labeled_n: i32, icon_min: i32, icon_max: i32, label_max: i32) -> (i32, i32) {
+pub(crate) fn compute_widths(avail: i32, gap: i32, compact_n: i32, labeled_n: i32, icon_min: i32, icon_max: i32, label_max: i32, fit: bool) -> (i32, i32) {
+    if fit {
+        return (icon_max, label_max);
+    }
     let total = (compact_n + labeled_n).max(1);
     let gaps = (total - 1).max(0) * gap;
     if labeled_n > 0 && avail - gaps - compact_n * icon_max >= labeled_n * icon_max {
@@ -2389,7 +2464,7 @@ fn layout(w: i32) -> Layout {
         let right_edge = apps.0 - sc(8);
         let base_left = sc(GEAR_X.0) + if opt(Opt::NoGear) != 0 { 0 } else { sc(GEAR_X.1 + 6) };
         let avail = (right_edge - (base_left + if sl { icon_max + gap } else { 0 })).max(1);
-        let (bw, lw) = compute_widths(avail, gap, compact_n, labeled_n, icon_min, icon_max, label_max);
+        let (bw, lw) = compute_widths(avail, gap, compact_n, labeled_n, icon_min, icon_max, label_max, fit_mode());
         let (start_left_x, gear_x) = if sl {
             let sx = sc(GEAR_X.0);
             (sx, sx + bw + gap)
@@ -2424,11 +2499,11 @@ fn layout(w: i32) -> Layout {
     // and never below 16 px.
     let total_n = (btns_len + lead).max(1); // + the search and Task View slots
     let group_n = (total_n - i32::from(sl)).max(1);
-    let pitch = icon_px() + 2 * sc(8);
+    let pitch = fit::compact_width(icon_px(), sc(8)); // the number `fit_content_w()` reserves per compact button
     let gear_air = if opt(Opt::NoGear) != 0 { 0 } else { sc(GEAR_X.1 + 6) };
     let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
     let room = (apps.0 - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
-    let bw = if group_n * (pitch + gap) - gap <= room { pitch } else { (((room + gap) / group_n) - gap).clamp(sc(16), pitch) };
+    let bw = if fit_mode() || group_n * (pitch + gap) - gap <= room { pitch } else { (((room + gap) / group_n) - gap).clamp(sc(16), pitch) };
     let group_w = group_n * (bw + gap) - gap;
     // ...but never so far right that the windows' buttons run into the tray: then the whole row shifts left
     let right_limit = (apps.0 - sc(8) - group_w).max(left_min);
@@ -2845,6 +2920,17 @@ unsafe fn dock_covered() -> bool {
 
 /// A bar that should be on screen but is hidden or off its edge (a late display change at boot) is put back (#287).
 unsafe fn keep_in_place(hwnd: HWND) {
+    let mut r: RECT = zeroed();
+    GetWindowRect(hwnd, &mut r);
+    // A content-fit bar has to take its new width even while it is slid away: with auto-hide "always" the bar is off
+    // screen most of the time and no window event would re-place it, so it kept the width of an earlier content and
+    // the row ran over the tray and the widget pills (#540). Never touch it over a fullscreen game.
+    let wrong_height = vert() && r.bottom - r.top != GetSystemMetrics(SM_CYSCREEN);
+    let wrong_width = !vert() && r.right - r.left != bar_x_w().1;
+    if !FULLSCREEN.load(Relaxed) && (wrong_height || wrong_width) {
+        place(hwnd);
+        return;
+    }
     if FULLSCREEN.load(Relaxed) || DESK_HIDE.load(Relaxed) || i18n::style::autohide_mode() == i18n::style::AutoHide::Always {
         return;
     }
@@ -2852,10 +2938,7 @@ unsafe fn keep_in_place(hwnd: HWND) {
         bar_anim(hwnd);
         return;
     }
-    let mut r: RECT = zeroed();
-    GetWindowRect(hwnd, &mut r);
-    let wrong_height = vert() && r.bottom - r.top != GetSystemMetrics(SM_CYSCREEN);
-    if IsWindowVisible(hwnd) == 0 || (r.left, r.top) != bar_pos() || wrong_height {
+    if IsWindowVisible(hwnd) == 0 || (r.left, r.top) != bar_pos() {
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         place(hwnd);
     }
@@ -4692,6 +4775,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WIN_DIRTY.set(false);
             hide_taskbar_if_shown();
             refresh_windows();
+            keep_in_place(hwnd); // content-fit sizing follows opened, closed, or retitled app buttons immediately
             repaint_if_changed(hwnd, false);
         }
         WM_TIMER => {
@@ -5419,13 +5503,17 @@ mod monitor_tests {
     #[test]
     fn compute_widths_expands_labels_and_shrinks_under_crowding() {
         // Plenty of room: compact buttons stay icon_max (44), labeled buttons take label_max (160)
-        assert_eq!(super::compute_widths(1000, 4, 3, 2, 16, 44, 160), (44, 160));
+        assert_eq!(super::compute_widths(1000, 4, 3, 2, 16, 44, 160, false), (44, 160));
         // Moderate crowding: compact stays 44, labeled shrinks proportionally to fit
-        assert_eq!(super::compute_widths(350, 4, 3, 2, 16, 44, 160), (44, 101));
+        assert_eq!(super::compute_widths(350, 4, 3, 2, 16, 44, 160, false), (44, 101));
         // Heavy crowding: both compact and labeled shrink together down to icon_min
-        assert_eq!(super::compute_widths(150, 4, 3, 2, 16, 44, 160), (26, 26));
-        assert_eq!(super::compute_widths(60, 4, 3, 2, 16, 44, 160), (16, 16));
+        assert_eq!(super::compute_widths(150, 4, 3, 2, 16, 44, 160, false), (26, 26));
+        assert_eq!(super::compute_widths(60, 4, 3, 2, 16, 44, 160, false), (16, 16));
+        // Content-fit bars preserve natural button widths instead of shrinking to the fitted window.
+        assert_eq!(super::compute_widths(150, 4, 3, 2, 16, 44, 160, true), (44, 160));
+        assert_eq!(super::compute_widths(60, 4, 3, 2, 16, 44, 160, true), (44, 160));
     }
+
 }
 
 #[cfg(test)]

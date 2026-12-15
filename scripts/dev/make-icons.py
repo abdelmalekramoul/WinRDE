@@ -1,4 +1,4 @@
-"""Draws the app icons (python scripts\\make-icons.py; needs Pillow) and writes `app.ico` next to each app.
+"""Draws the app icons (python scripts\\dev\\make-icons.py; needs Pillow) and writes `app.ico` next to each app.
 One look for all: a graphite rounded tile with a soft shadow and a faint top light, one glyph in the app's colour
 (the same colours as the page tiles of rust-settings). Everything is drawn 4x too big and shrunk with LANCZOS: smooth edges,
 and every ico frame is made from the master, not stretched from a small one."""
@@ -6,7 +6,7 @@ import io, math, struct, sys
 from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 M = 1024  # master canvas
 SIZES = [16, 24, 32, 48, 64, 128, 256]
 

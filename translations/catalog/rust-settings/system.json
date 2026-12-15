@@ -1,0 +1,98 @@
+[
+  {
+    "english": "System sounds",
+    "french": "Sons système"
+  },
+  {
+    "english": "Built-in display",
+    "french": "Écran intégré"
+  },
+  {
+    "english": "Display {}",
+    "french": "Écran {}"
+  },
+  {
+    "english": "not set",
+    "french": "non défini"
+  },
+  {
+    "english": "code {}",
+    "french": "code {}"
+  },
+  {
+    "english": "No saved password: enter it once in Windows' VPN settings",
+    "french": "Aucun mot de passe enregistré : saisissez-le une fois dans les paramètres VPN de Windows"
+  },
+  {
+    "english": "Files deleted: {} ({})",
+    "french": "Fichiers supprimés : {} ({})"
+  },
+  {
+    "english": "measuring…",
+    "french": "mesure…"
+  },
+  {
+    "english": "Off",
+    "french": "Désactivé"
+  },
+  {
+    "english": "No battery",
+    "french": "Aucune batterie"
+  },
+  {
+    "english": "plugged in",
+    "french": "branché sur secteur"
+  },
+  {
+    "english": "on battery",
+    "french": "sur batterie"
+  },
+  {
+    "english": "Never",
+    "french": "Jamais"
+  },
+  {
+    "english": "{} min",
+    "french": "{} min"
+  },
+  {
+    "english": "{} h",
+    "french": "{} h"
+  },
+  {
+    "english": "Administrator rights are needed",
+    "french": "Droits d’administrateur requis"
+  },
+  {
+    "english": "Checking for updates…",
+    "french": "Recherche de mises à jour…"
+  },
+  {
+    "english": "You're up to date",
+    "french": "Votre système est à jour"
+  },
+  {
+    "english": "Updates found: {}",
+    "french": "Mises à jour trouvées : {}"
+  },
+  {
+    "english": "Could not check: {}",
+    "french": "Impossible de rechercher les mises à jour : {}"
+  },
+  {
+    "english": "Downloading and installing updates…",
+    "french": "Téléchargement et installation des mises à jour…"
+  },
+  {
+    "english": "Installed. Restart to finish",
+    "french": "Installation terminée. Redémarrez pour terminer"
+  },
+  {
+    "english": "Updates installed",
+    "french": "Mises à jour installées"
+  },
+  {
+    "english": "Could not install: {}",
+    "french": "Impossible d’installer les mises à jour : {}"
+  }
+]

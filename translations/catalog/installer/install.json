@@ -1,0 +1,278 @@
+[
+  {
+    "english": "{name}: service did not reach the expected state (status {state})",
+    "french": "{name} : le service n’a pas atteint l’état attendu (état {state})"
+  },
+  {
+    "english": "{name}: cannot save the service state (status {status})",
+    "french": "{name} : impossible d’enregistrer l’état du service (état {status})"
+  },
+  {
+    "english": "no AutoRestartShell backup: the value was left in place",
+    "french": "aucune sauvegarde d’AutoRestartShell : la valeur a été conservée"
+  },
+  {
+    "english": "{key}: could not verify the write to {name}",
+    "french": "{key} : impossible de vérifier l’écriture de {name}"
+  },
+  {
+    "english": "{name}: invalid saved service state {value}",
+    "french": "{name} : état de service enregistré invalide {value}"
+  },
+  {
+    "english": "{name}: could not verify the startup mode",
+    "french": "{name} : impossible de vérifier le mode de démarrage"
+  },
+  {
+    "english": "no service settings were backed up; the current values were left in place",
+    "french": "aucun paramètre de service n’a été sauvegardé ; les valeurs actuelles ont été conservées"
+  },
+  {
+    "english": "{key}: could not remove the current binding",
+    "french": "{key} : impossible de supprimer l’association actuelle"
+  },
+  {
+    "english": "{verb}: binding missing after import",
+    "french": "{verb} : association manquante après l’importation"
+  },
+  {
+    "english": "{key}: could not verify the deletion of {name}",
+    "french": "{key} : impossible de vérifier la suppression de {name}"
+  },
+  {
+    "english": "install topbar first: without it there will be no bar after Explorer is disabled",
+    "french": "installez d’abord topbar : sans lui, aucune barre ne sera disponible après la désactivation de l’Explorateur"
+  },
+  {
+    "english": "rs-overlay task was not created: it starts via Run, with a Windows startup delay",
+    "french": "la tâche rs-overlay n’a pas été créée : elle démarre via Run, avec un délai au démarrage de Windows"
+  },
+  {
+    "english": "Start menu shortcut 'Rust Explorer' was not created",
+    "french": "le raccourci « Rust Explorer » du menu Démarrer n’a pas été créé"
+  },
+  {
+    "english": "overlay is not running now: it starts at the next logon",
+    "french": "la surcouche n’est pas active pour le moment : elle démarrera à la prochaine ouverture de session"
+  },
+  {
+    "english": "{path}: invalid journal record on line {line}",
+    "french": "{path} : enregistrement de journal invalide à la ligne {line}"
+  },
+  {
+    "english": "cannot save the old value: {e:?}",
+    "french": "impossible d’enregistrer l’ancienne valeur : {e:?}"
+  },
+  {
+    "english": "service {name}: unknown start type",
+    "french": "service {name} : type de démarrage inconnu"
+  },
+  {
+    "english": "{n} is missing from the build",
+    "french": "{n} est absent de la compilation"
+  },
+  {
+    "english": "{n}: from {}",
+    "french": "{n} : depuis {}"
+  },
+  {
+    "english": "unpacking {n}: {e}",
+    "french": "décompression de {n} : {e}"
+  },
+  {
+    "english": "installation is not available",
+    "french": "l’installation n’est pas disponible"
+  },
+  {
+    "english": "{}: ERROR {e}",
+    "french": "{} : ERREUR {e}"
+  },
+  {
+    "english": "restore point was not created",
+    "french": "le point de restauration n’a pas été créé"
+  },
+  {
+    "english": "automatic rollback completed",
+    "french": "la restauration automatique est terminée"
+  },
+  {
+    "english": "automatic rollback failed: {u}",
+    "french": "échec de la restauration automatique : {u}"
+  },
+  {
+    "english": "updated",
+    "french": "mis à jour"
+  },
+  {
+    "english": "installed",
+    "french": "installé"
+  },
+  {
+    "english": " Warnings: {} (see %ProgramData%\\plugin-launcher\\install.log).",
+    "french": " Avertissements : {} (voir %ProgramData%\\plugin-launcher\\install.log)."
+  },
+  {
+    "english": "uninstall is not available",
+    "french": "la désinstallation n’est pas disponible"
+  },
+  {
+    "english": "{}: uninstall ERROR {e}",
+    "french": "{} : ERREUR de désinstallation {e}"
+  },
+  {
+    "english": "removed",
+    "french": "supprimé"
+  },
+  {
+    "english": "{} removed.{note}",
+    "french": "{} supprimé.{note}"
+  },
+  {
+    "english": " See warnings in %ProgramData%\\plugin-launcher\\install.log.",
+    "french": " Voir les avertissements dans %ProgramData%\\plugin-launcher\\install.log."
+  },
+  {
+    "english": "All plugins removed.{note}",
+    "french": "Tous les composants ont été supprimés.{note}"
+  },
+  {
+    "english": "the Windows Search service (WSearch) does not exist on this system: step skipped",
+    "french": "le service Windows Search (WSearch) n’existe pas sur ce système : étape ignorée"
+  },
+  {
+    "english": "could not read the installer's own account SID",
+    "french": "impossible de lire le SID du compte de l’installeur"
+  },
+  {
+    "english": "could not determine the signed-in user",
+    "french": "impossible de déterminer l’utilisateur connecté"
+  },
+  {
+    "english": "the session shell does not run as a normal user (SYSTEM or a service)",
+    "french": "l’interpréteur de commandes de la session ne s’exécute pas sous un compte utilisateur normal (SYSTEM ou service)"
+  },
+  {
+    "english": "signed-in user unknown, per-user settings are removed from the current account",
+    "french": "utilisateur connecté inconnu : les paramètres propres à l’utilisateur sont supprimés du compte actuel"
+  },
+  {
+    "english": "Start menu shortcut was not created, search will not find the task manager",
+    "french": "le raccourci du menu Démarrer n’a pas été créé ; le Gestionnaire des tâches ne sera pas trouvé par la recherche"
+  },
+  {
+    "english": "rtaskmgr task was not created, launching as administrator will go through UAC",
+    "french": "la tâche rtaskmgr n’a pas été créée ; son lancement en tant qu’administrateur passera par l’UAC"
+  },
+  {
+    "english": "Start menu shortcut '{n}' was not created, search will not find it",
+    "french": "le raccourci « {n} » du menu Démarrer n’a pas été créé ; il ne sera pas trouvé par la recherche"
+  },
+  {
+    "english": "topbar task was not created: it starts via Run, without administrator rights",
+    "french": "la tâche topbar n’a pas été créée : elle démarre via Run, sans droits d’administrateur"
+  },
+  {
+    "english": "PowerShell profile was not written",
+    "french": "le profil PowerShell n’a pas été écrit"
+  },
+  {
+    "english": "WinRust trial",
+    "french": "Essai WinRust"
+  },
+  {
+    "english": "topbar is already installed: no trial needed",
+    "french": "topbar est déjà installé : aucun essai n’est nécessaire"
+  },
+  {
+    "english": "could not start topbar",
+    "french": "impossible de démarrer topbar"
+  },
+  {
+    "english": "WinRust is running as a trial for {minutes} min: the bar, Start, quick settings.\n\nPress OK to end it sooner. Then the bar closes and the Windows taskbar comes back.",
+    "french": "WinRust fonctionne en mode d’essai pendant {minutes} min : barre, menu Démarrer et paramètres rapides.\n\nAppuyez sur OK pour mettre fin à l’essai plus tôt. La barre se fermera et la barre des tâches Windows réapparaîtra."
+  },
+  {
+    "english": "Trial ended, everything is as it was",
+    "french": "L’essai est terminé, tout est revenu à l’état initial"
+  },
+  {
+    "english": "Fast NTFS file search (Alt+Space). Replaces Windows Search: the WSearch service is disabled and SearchHost is blocked.",
+    "french": "Recherche rapide de fichiers NTFS (Alt+Espace). Remplace la recherche Windows : le service WSearch est désactivé et SearchHost est bloqué."
+  },
+  {
+    "english": "The Windows Search service (WSearch) will be DISABLED, SearchHost.exe blocked and the taskbar search box hidden: search in Start, Explorer and Outlook will stop working.",
+    "french": "Le service Windows Search (WSearch) sera DÉSACTIVÉ, SearchHost.exe bloqué et la zone de recherche de la barre des tâches masquée : la recherche dans Démarrer, l’Explorateur et Outlook ne fonctionnera plus."
+  },
+  {
+    "english": "A task manager in Rust. Replaces the stock one: Ctrl+Shift+Esc and launching taskmgr.exe open it.",
+    "french": "Un Gestionnaire des tâches en Rust. Remplace celui de Windows : Ctrl+Maj+Échap et taskmgr.exe l’ouvrent."
+  },
+  {
+    "english": "The stock Task Manager will be REPLACED: any launch of taskmgr.exe opens rtaskmgr-win32.",
+    "french": "Le Gestionnaire des tâches de Windows sera REMPLACÉ : toute ouverture de taskmgr.exe lancera rtaskmgr-win32."
+  },
+  {
+    "english": "A Windows 11-style bottom bar instead of the taskbar: windows, clock, menus. The stock taskbar is hidden. Desktop hotkeys (Win+1/2/3, Win+`) are installed with it.",
+    "french": "Une barre inférieure inspirée de Windows 11 remplace la barre des tâches : fenêtres, horloge et menus. La barre Windows est masquée. Les raccourcis de bureaux (Win+1/2/3, Win+`) sont également installés."
+  },
+  {
+    "english": "The Windows taskbar will be HIDDEN and replaced by a bar at the bottom of the screen. Uninstalling the plugin brings it back.",
+    "french": "La barre des tâches Windows sera MASQUÉE et remplacée par une barre en bas de l’écran. La désinstallation du composant la restaurera."
+  },
+  {
+    "english": "A Rust file manager instead of Explorer: folders and drives open in it (Win+E too), and it draws the desktop itself. The regular explorer.exe as the shell is DISABLED. Requires topbar.",
+    "french": "Un gestionnaire de fichiers en Rust à la place de l’Explorateur : les dossiers et lecteurs s’y ouvrent (y compris avec Win+E) et il dessine le bureau. explorer.exe est DÉSACTIVÉ comme environnement de bureau. Nécessite topbar."
+  },
+  {
+    "english": "The REGULAR Explorer will be DISABLED: after install, topbar and rust-explorer provide the taskbar, the desktop and folder windows. Install topbar first, without it there will be no bar. To save RAM the InventorySvc service is also disabled, DoSvc is set to manual, and svchost services are merged (fully after a reboot); uninstalling the plugin restores them. If something goes wrong: Ctrl+Alt+Del, Task Manager, Run new task, explorer.exe; then uninstall the plugin.",
+    "french": "L’Explorateur HABITUEL sera DÉSACTIVÉ : après l’installation, topbar et rust-explorer fournissent la barre des tâches, le bureau et les fenêtres de dossiers. Installez d’abord topbar, sinon il n’y aura pas de barre. Pour économiser la mémoire, le service InventorySvc est aussi désactivé, DoSvc passe en démarrage manuel et les services svchost sont regroupés (après redémarrage) ; la désinstallation restaure leur état. En cas de problème : Ctrl+Alt+Suppr, Gestionnaire des tâches, Exécuter une nouvelle tâche, explorer.exe ; désinstallez ensuite le composant."
+  },
+  {
+    "english": "Disk analysis: a treemap of used space from the MFT in seconds. A 'WinRust Disk' shortcut in the Start menu, runs as administrator.",
+    "french": "Analyse du disque : visualise en quelques secondes l’espace utilisé à partir de la MFT. Le raccourci « WinRust Disk » du menu Démarrer s’exécute en tant qu’administrateur."
+  },
+  {
+    "english": "Nothing in the system is changed: a file in Program Files and a Start menu shortcut.",
+    "french": "Aucun changement système : un fichier dans Program Files et un raccourci dans le menu Démarrer."
+  },
+  {
+    "english": "Photo viewer: opens instantly, browses the folder with the arrow keys, honors EXIF rotation. Appears in 'Open with' (not set as the default).",
+    "french": "Visionneuse de photos : ouverture instantanée, navigation dans le dossier avec les flèches, respect de la rotation EXIF. Disponible dans « Ouvrir avec » (sans être définie par défaut)."
+  },
+  {
+    "english": "The program is added to 'Open with' for jpg, png, bmp, gif, tiff, webp, heic, avif. You make it the default app yourself in Settings.",
+    "french": "Le programme est ajouté à « Ouvrir avec » pour jpg, png, bmp, gif, tiff, webp, heic et avif. Vous pouvez le définir comme application par défaut dans les Paramètres."
+  },
+  {
+    "english": "Settings in Rust: display (resolution, refresh rate), sound (volume), theme, about. Win+I and the bar menus open it instead of Windows Settings, so Explorer is not needed. Other pages open the system ones.",
+    "french": "Paramètres en Rust : affichage (résolution, fréquence), son (volume), thème et à propos. Win+I et les menus de la barre l’ouvrent à la place des Paramètres Windows ; l’Explorateur n’est donc pas nécessaire. Les autres pages ouvrent celles du système."
+  },
+  {
+    "english": "Nothing in the system is changed: a file in Program Files and a 'WinRust Settings' Start menu shortcut. Win+I starts opening this window; uninstall the plugin and it goes back.",
+    "french": "Aucun changement système : un fichier dans Program Files et un raccourci « WinRust Settings » dans le menu Démarrer. Win+I ouvrira désormais cette fenêtre ; désinstallez le composant pour rétablir le comportement précédent."
+  },
+  {
+    "english": "Just the rust-explorer file manager: a 'WinRust Explorer' Start menu shortcut next to the regular Windows taskbar. Explorer is not replaced, topbar is not needed.",
+    "french": "Le gestionnaire de fichiers rust-explorer uniquement : un raccourci « WinRust Explorer » dans le menu Démarrer, à côté de la barre Windows. L’Explorateur n’est pas remplacé et topbar n’est pas nécessaire."
+  },
+  {
+    "english": "Nothing in the system changes: a file in Program Files and a Start menu shortcut.",
+    "french": "Aucune modification du système : un fichier dans Program Files et un raccourci dans le menu Démarrer."
+  },
+  {
+    "english": "Disables Windows junk: telemetry, Copilot, Recall, Start menu ads, the Edge background. Reversible changes only, old values are remembered.",
+    "french": "Désactive les fonctions superflues de Windows : télémétrie, Copilot, Recall, publicités du menu Démarrer et tâches de fond d’Edge. Modifications réversibles uniquement ; les anciennes valeurs sont conservées."
+  },
+  {
+    "english": "Several services will be DISABLED (telemetry, maps, error reporting, diagnostics and troubleshooters, AI Fabric) and registry policies set (Copilot, Recall, ads, Edge background; Edge will show 'managed by your organization'). Old values are saved, uninstall debloat restores everything. No apps are removed.",
+    "french": "Plusieurs services seront DÉSACTIVÉS (télémétrie, cartes, rapports d’erreurs, diagnostics, dépannage, AI Fabric) et des stratégies de registre appliquées (Copilot, Recall, publicités, tâches de fond d’Edge ; Edge affichera « géré par votre organisation »). Les anciennes valeurs sont sauvegardées et restaurées lors de la désinstallation. Aucune application n’est supprimée."
+  },
+  {
+    "english": "PERMANENTLY removes the bundled junk like Tiny11 does: Clipchamp, News, Weather, Xbox overlays, Teams, Cortana, Widgets, Skype, Solitaire and more, plus telemetry tasks. There is no undo.",
+    "french": "SUPPRIME DÉFINITIVEMENT les applications préinstallées, comme Tiny11 : Clipchamp, Actualités, Météo, superpositions Xbox, Teams, Cortana, widgets, Skype, Solitaire, etc., ainsi que les tâches de télémétrie. Cette opération est irréversible."
+  },
+  {
+    "english": "IRREVERSIBLE: apps are removed for all users and from the image (new users will not get them), telemetry tasks are deleted. They come back only from the Store or winget. The Store, Settings, Start, Calculator, Photos and runtimes are not touched. OneDrive and Edge are not included: purge.exe --apply --onedrive --edge. Look at the list first: purge.exe with no arguments changes nothing.",
+    "french": "IRRÉVERSIBLE : les applications sont supprimées pour tous les utilisateurs et de l’image Windows (les nouveaux utilisateurs ne les auront pas non plus), ainsi que les tâches de télémétrie. Seuls le Store ou winget pourront les réinstaller. Le Store, les Paramètres, Démarrer, Calculatrice, Photos et les environnements d’exécution sont conservés. OneDrive et Edge ne sont pas inclus : purge.exe --apply --onedrive --edge. Consultez d’abord la liste : purge.exe sans argument ne modifie rien."
+  }
+]

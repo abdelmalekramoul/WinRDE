@@ -1,0 +1,86 @@
+[
+  {
+    "english": "cannot list apps (run as administrator)",
+    "french": "impossible de lister les applications (exécutez en tant qu’administrateur)"
+  },
+  {
+    "english": "Dry run: nothing is removed. --apply REMOVES it FOR GOOD (no undo).\n",
+    "french": "Simulation : rien n’est supprimé. --apply SUPPRIME DÉFINITIVEMENT (sans possibilité d’annulation).\n"
+  },
+  {
+    "english": "  app (installed)    {name}",
+    "french": "  application (installée)    {name}"
+  },
+  {
+    "english": "  app (provisioned)  {name}",
+    "french": "  application (préinstallée)  {name}"
+  },
+  {
+    "english": "  {} app entries found",
+    "french": "  {} entrées d’applications trouvées"
+  },
+  {
+    "english": "  task               {t}",
+    "french": "  tâche              {t}"
+  },
+  {
+    "english": "  OneDrive           {}",
+    "french": "  OneDrive           {}"
+  },
+  {
+    "english": "not present",
+    "french": "absent"
+  },
+  {
+    "english": "  Edge               {}",
+    "french": "  Edge               {}"
+  },
+  {
+    "english": "{0}: {1} (run as admin)",
+    "french": "{0} : {1} (exécutez en tant qu’administrateur)"
+  },
+  {
+    "english": "removed",
+    "french": "supprimé"
+  },
+  {
+    "english": "FAILED ",
+    "french": "ÉCHEC "
+  },
+  {
+    "english": "app {name}",
+    "french": "application {name}"
+  },
+  {
+    "english": "provisioned {name}",
+    "french": "application préinstallée {name}"
+  },
+  {
+    "english": "task {t}",
+    "french": "tâche {t}"
+  },
+  {
+    "english": "skip     OneDrive: not present",
+    "french": "ignoré     OneDrive : absent"
+  },
+  {
+    "english": "Edge (best effort, Windows may refuse)",
+    "french": "Edge (dans la mesure du possible, Windows peut refuser)"
+  },
+  {
+    "english": "skip     Edge: not present",
+    "french": "ignoré     Edge : absent"
+  },
+  {
+    "english": "\nThis cannot be undone. A log of what was removed: {}",
+    "french": "\nCette opération est irréversible. Journal des éléments supprimés : {}"
+  },
+  {
+    "english": "{} item(s) failed (run as administrator)",
+    "french": "{} élément(s) en échec (exécutez en tant qu’administrateur)"
+  },
+  {
+    "english": "Nothing removed.",
+    "french": "Aucun élément supprimé."
+  }
+]

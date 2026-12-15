@@ -161,6 +161,31 @@ pub fn set_autohide_mode(m: AutoHide) {
     }
 }
 
+fn floating_file() -> Option<PathBuf> {
+    std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("WinRust").join("floating.txt"))
+}
+
+static FLOATING: AtomicU8 = AtomicU8::new(0);
+static FLOATING_AT: AtomicU64 = AtomicU64::new(0);
+
+/// Whether non-Dock bars use the floating appearance. Re-read once a second.
+pub fn floating() -> bool {
+    if now_ms().saturating_sub(FLOATING_AT.load(Relaxed)) > 1000 {
+        FLOATING.store(floating_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| s.trim() == "1") as u8, Relaxed);
+        FLOATING_AT.store(now_ms(), Relaxed);
+    }
+    FLOATING.load(Relaxed) == 1
+}
+
+pub fn set_floating(on: bool) {
+    FLOATING.store(on as u8, Relaxed);
+    FLOATING_AT.store(now_ms(), Relaxed);
+    if let Some(f) = floating_file() {
+        let _ = std::fs::create_dir_all(f.parent().unwrap());
+        let _ = std::fs::write(f, if on { "1" } else { "0" });
+    }
+}
+
 fn left_file() -> Option<PathBuf> {
     std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("WinRust").join("align-left.txt"))
 }
@@ -579,6 +604,7 @@ pub fn reset_all() {
     set_bar_size(1);
     set_icon_size(60);
     set_autohide_mode(AutoHide::Off);
+    set_floating(false);
     set_align_left(!crate::win11()); // as a fresh install on this Windows: left on 10, centered on 11
     TRAY_ALL.clear();
     set_start_left(false);

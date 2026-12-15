@@ -1,0 +1,142 @@
+[
+  {
+    "english": "PCI bus {b}, device {}, function {}",
+    "french": "Bus PCI {b}, périphérique {}, fonction {}"
+  },
+  {
+    "english": "could not start the ETW session (administrator rights needed)",
+    "french": "impossible de démarrer la session ETW (droits d’administrateur requis)"
+  },
+  {
+    "english": "pid={me} received={rx} sent={tx} processes_in_data={}",
+    "french": "pid={me} received={rx} sent={tx} processes_in_data={}"
+  },
+  {
+    "english": "ERROR: {e}",
+    "french": "ERREUR : {e}"
+  },
+  {
+    "english": "Task Manager",
+    "french": "Gestionnaire des tâches"
+  },
+  {
+    "english": "Type a name, publisher or PID to search",
+    "french": "Saisissez un nom, un éditeur ou un PID pour rechercher"
+  },
+  {
+    "english": "Task Manager (Rust)",
+    "french": "Gestionnaire des tâches (Rust)"
+  },
+  {
+    "english": "Registry, current user",
+    "french": "Registre, utilisateur actuel"
+  },
+  {
+    "english": "Registry, all users",
+    "french": "Registre, tous les utilisateurs"
+  },
+  {
+    "english": "Registry, all users (32-bit)",
+    "french": "Registre, tous les utilisateurs (32 bits)"
+  },
+  {
+    "english": "Startup folder (user)",
+    "french": "Dossier de démarrage (utilisateur)"
+  },
+  {
+    "english": "Startup folder (all users)",
+    "french": "Dossier de démarrage (tous les utilisateurs)"
+  },
+  {
+    "english": "Task Scheduler (at sign-in or boot)",
+    "french": "Planificateur de tâches (à l’ouverture de session ou au démarrage)"
+  },
+  {
+    "english": "Auto-start service (disabling = manual start)",
+    "french": "Service à démarrage automatique (la désactivation entraîne un démarrage manuel)"
+  },
+  {
+    "english": "⚠ High",
+    "french": "⚠ Élevée"
+  },
+  {
+    "english": "▲ Medium",
+    "french": "▲ Moyenne"
+  },
+  {
+    "english": "● Low",
+    "french": "● Faible"
+  },
+  {
+    "english": "High",
+    "french": "Élevée"
+  },
+  {
+    "english": "Medium",
+    "french": "Moyenne"
+  },
+  {
+    "english": "Low",
+    "french": "Faible"
+  },
+  {
+    "english": "a temporary folder",
+    "french": "un dossier temporaire"
+  },
+  {
+    "english": "the Downloads folder",
+    "french": "le dossier Téléchargements"
+  },
+  {
+    "english": "the Recycle Bin",
+    "french": "la Corbeille"
+  },
+  {
+    "english": "the shared Public folder",
+    "french": "le dossier public partagé"
+  },
+  {
+    "english": "The name matches the system process '{}' but the file is not in the Windows folder: {}",
+    "french": "Le nom correspond au processus système '{}', mais le fichier ne se trouve pas dans le dossier Windows : {}"
+  },
+  {
+    "english": "The process file is gone from disk - it was deleted after launch (malware does this, and sometimes installers)",
+    "french": "Le fichier du processus a disparu du disque : il a été supprimé après le lancement (c’est le cas de certains logiciels malveillants et parfois des installeurs)"
+  },
+  {
+    "english": "Started from {what}: {} - permanent programs usually live in Program Files or AppData\\Local\\Programs",
+    "french": "Lancé depuis {what} : {} — les programmes installés se trouvent généralement dans Program Files ou AppData\\Local\\Programs"
+  },
+  {
+    "english": "The file's digital signature is invalid or not trusted",
+    "french": "La signature numérique du fichier est invalide ou non approuvée"
+  },
+  {
+    "english": "The file is unsigned and runs from a temporary or user folder",
+    "french": "Le fichier n’est pas signé et s’exécute depuis un dossier temporaire ou utilisateur"
+  },
+  {
+    "english": "The file has no digital signature (publisher not verified) - normal for home-made and portable programs",
+    "french": "Le fichier ne possède pas de signature numérique (éditeur non vérifié) — situation normale pour les programmes faits maison et portables"
+  },
+  {
+    "english": "svchost.exe was started not by services.exe but by the process '{}'",
+    "french": "svchost.exe a été démarré par le processus '{}' au lieu de services.exe"
+  },
+  {
+    "english": "lsass.exe was started not by wininit.exe but by the process '{}'",
+    "french": "lsass.exe a été démarré par le processus '{}' au lieu de wininit.exe"
+  },
+  {
+    "english": "Below normal",
+    "french": "Inférieure à la normale"
+  },
+  {
+    "english": "Normal",
+    "french": "Normal"
+  },
+  {
+    "english": "Above normal",
+    "french": "Supérieure à la normale"
+  }
+]

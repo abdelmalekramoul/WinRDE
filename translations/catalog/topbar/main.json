@@ -1,0 +1,174 @@
+[
+  {
+    "english": "Icons on the bar",
+    "french": "Icônes de la barre"
+  },
+  {
+    "english": "Click to show or hide",
+    "french": "Cliquez pour afficher ou masquer"
+  },
+  {
+    "english": "No more icons",
+    "french": "Plus d’icônes"
+  },
+  {
+    "english": "Middle click or Ctrl+click: move to the bar",
+    "french": "Clic du milieu ou Ctrl+clic : déplacer vers la barre"
+  },
+  {
+    "english": "Task View",
+    "french": "Affichage des tâches"
+  },
+  {
+    "english": "Restart",
+    "french": "Redémarrer"
+  },
+  {
+    "english": "Shut down",
+    "french": "Arrêter"
+  },
+  {
+    "english": "Touch keyboard",
+    "french": "Clavier tactile"
+  },
+  {
+    "english": "Bar settings",
+    "french": "Paramètres de la barre"
+  },
+  {
+    "english": "Show desktop",
+    "french": "Afficher le bureau"
+  },
+  {
+    "english": "Input language: {}",
+    "french": "Langue de saisie : {}"
+  },
+  {
+    "english": "Wi‑Fi · signal {q}%",
+    "french": "Wi‑Fi · signal {q} %"
+  },
+  {
+    "english": "Wi‑Fi connected, no internet",
+    "french": "Wi‑Fi connecté, sans accès à Internet"
+  },
+  {
+    "english": "Internet over a cable",
+    "french": "Internet par câble"
+  },
+  {
+    "english": "Not connected",
+    "french": "Non connecté"
+  },
+  {
+    "english": "Restart the computer?",
+    "french": "Redémarrer l’ordinateur ?"
+  },
+  {
+    "english": "Shut down the computer?",
+    "french": "Arrêter l’ordinateur ?"
+  },
+  {
+    "english": "Advanced startup",
+    "french": "Démarrage avancé"
+  },
+  {
+    "english": "UEFI (BIOS) settings",
+    "french": "Paramètres UEFI (BIOS)"
+  },
+  {
+    "english": "Safe Mode, driver signature off",
+    "french": "Mode sans échec, signature des pilotes désactivée"
+  },
+  {
+    "english": "Restart to…",
+    "french": "Redémarrer vers…"
+  },
+  {
+    "english": "Windows refused this restart (it needs UEFI and administrator rights)",
+    "french": "Windows a refusé ce redémarrage (UEFI et des droits d’administrateur sont nécessaires)"
+  },
+  {
+    "english": "Search",
+    "french": "Recherche"
+  },
+  {
+    "english": "Pinned · not running",
+    "french": "Épinglé · inactif"
+  },
+  {
+    "english": "Pinned · {}",
+    "french": "Épinglé · {}"
+  },
+  {
+    "english": "Running · {}",
+    "french": "En cours · {}"
+  },
+  {
+    "english": "Open",
+    "french": "Ouvrir"
+  },
+  {
+    "english": "New window",
+    "french": "Nouvelle fenêtre"
+  },
+  {
+    "english": "Unpin from the bar",
+    "french": "Désépingler de la barre"
+  },
+  {
+    "english": "Pin to the bar",
+    "french": "Épingler à la barre"
+  },
+  {
+    "english": "Move up",
+    "french": "Déplacer vers le haut"
+  },
+  {
+    "english": "Move left",
+    "french": "Déplacer vers la gauche"
+  },
+  {
+    "english": "Move down",
+    "french": "Déplacer vers le bas"
+  },
+  {
+    "english": "Move right",
+    "french": "Déplacer vers la droite"
+  },
+  {
+    "english": "Remove from Start",
+    "french": "Retirer de Démarrer"
+  },
+  {
+    "english": "Add to Start",
+    "french": "Ajouter à Démarrer"
+  },
+  {
+    "english": "Move to the next monitor",
+    "french": "Déplacer vers l’écran suivant"
+  },
+  {
+    "english": "Close all windows",
+    "french": "Fermer toutes les fenêtres"
+  },
+  {
+    "english": "Close window",
+    "french": "Fermer la fenêtre"
+  },
+  {
+    "english": "End process",
+    "french": "Terminer le processus"
+  },
+  {
+    "english": "Start",
+    "french": "Démarrer"
+  },
+  {
+    "english": "Adjust date and time",
+    "french": "Régler la date et l’heure"
+  },
+  {
+    "english": "Notification settings",
+    "french": "Paramètres des notifications"
+  }
+]

@@ -277,14 +277,14 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             let mut app_icons = vec![(0u32, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动").to_string())];
             app_icons.extend(crate::APP_ICON_SIZES.iter().map(|&v| (v, format!("{v} px"))));
             let texts: Vec<_> = [85u32, 100, 110, 125].into_iter().map(|v| (v, pct(v))).collect();
-            vec![
+            let mut rows = vec![
                 head(t!("Положение", "Position", ja: "位置", pt: "Posição", zh: "位置", es: "Posición", tr: "Konum", tw: "位置", ko: "위치")),
                 choice(t!("Где панель", "Where the bar is", ja: "バーの位置", pt: "Onde fica a barra", zh: "任务栏位置", es: "Dónde está la barra", de: "Wo die Leiste ist", fr: "Position de la barre", tr: "Çubuk nerede dursun?", tw: "工作列所在位置", ko: "작업 표시줄 위치"), &sides, st::side(), |s| {
                     st::set_side(s);
                     relook(true);
                 }),
                 choice(t!("Прятать панель, пока она не нужна", "Hide the bar until needed", ja: "必要なときだけバーを表示", pt: "Esconder a barra até ser necessária", zh: "不用时隐藏任务栏", es: "Ocultar la barra hasta que haga falta", de: "Leiste ausblenden, bis sie gebraucht wird", fr: "Masquer la barre jusqu’à ce qu’elle soit nécessaire", tr: "Gerekene kadar çubuğu gizle", tw: "不使用時自動隱藏工作列", ko: "필요할 때까지 작업 표시줄 숨기기"), &[
-                    (st::AutoHide::Off, t!("Нет", "Off", ja: "オフ", pt: "Não", zh: "关闭", es: "No", de: "Aus", fr: "Non", tr: "Kapalı", tw: "關閉", ko: "끔").to_string()),
+                    (st::AutoHide::Off, t!("Нет", "Off", ja: "オフ", pt: "Não", zh: "关闭", es: "No", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "끔").to_string()),
                     (st::AutoHide::Smart, t!("Под окном", "Under windows", ja: "重なる時", pt: "Sob janelas", zh: "被遮挡时", es: "Bajo ventanas", de: "Bei Fenstern", fr: "Sous fenêtre", tr: "Pencerede", tw: "被遮擋時", ko: "창에 가릴 때").to_string()),
                     (st::AutoHide::Always, t!("Всегда", "Always", ja: "常に", pt: "Sempre", zh: "始终", es: "Siempre", de: "Immer", fr: "Toujours", tr: "Her zaman", tw: "一律", ko: "항상").to_string()),
                 ], st::autohide_mode(), |m| {
@@ -297,6 +297,10 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 head(t!("Размер", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기")),
                 choice(t!("Панель", "Bar", ja: "バー", pt: "Barra", zh: "任务栏", es: "Barra", de: "Leiste", fr: "Barre", tr: "Çubuk", tw: "工作列", ko: "작업 표시줄"), &sizes, st::bar_size(), |n| {
                     st::set_bar_size(n);
+                    relook(true);
+                }),
+                toggle(t!("Длина по содержимому", "Length fits the contents", ja: "内容に合わせた幅", pt: "Comprimento conforme o conteúdo", zh: "宽度适应内容", fr: "Longueur selon le contenu"), crate::opt(Opt::FitContent) != 0, || {
+                    flip(Opt::FitContent);
                     relook(true);
                 }),
                 choice(t!("Значки", "Icons", ja: "アイコン", pt: "Ícones", zh: "图标", es: "Iconos", de: "Symbole", fr: "Icônes", tr: "Simgeler", tw: "圖示", ko: "아이콘"), &icons, st::icon_size(), |v| {
@@ -315,7 +319,14 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     crate::set_opt(Opt::FontPct, if v == 100 { 0 } else { v });
                     relook(false);
                 }),
-            ]
+            ];
+            if st::autohide() && st::style() != Style::Dock {
+                rows.push(toggle(t!("Floating bar", "Floating bar", ja: "フローティングバー", pt: "Barra flutuante", zh: "悬浮任务栏", fr: "Barre flottante"), st::floating(), || {
+                    st::set_floating(!st::floating());
+                    relook(true);
+                }));
+            }
+            rows
         }
         3 => {
             let tb = |f: fn()| move || {
@@ -324,7 +335,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             };
             let align = [(false, t!("По центру, как в Windows 11", "Centered, like Windows 11", ja: "中央 (Windows 11 風)", pt: "No centro, como no Windows 11", zh: "居中，如同 Windows 11", es: "Al centro (Windows 11)", de: "Zentriert wie in Windows 11", fr: "Centré, comme dans Windows 11", tr: "Windows 11 gibi ortada", tw: "置中，如同 Windows 11", ko: "가운데 정렬 (Windows 11 방식)").to_string()), (true, t!("Слева, как в Windows 10", "On the left, like Windows 10", ja: "左 (Windows 10 風)", pt: "À esquerda, como no Windows 10", zh: "靠左，如同 Windows 10", es: "A la izquierda (Windows 10)", de: "Links wie in Windows 10", fr: "À gauche, comme dans Windows 10", tr: "Windows 10 gibi solda", tw: "靠左，如同 Windows 10", ko: "왼쪽 정렬 (Windows 10 방식)").to_string())];
             let start = [(false, t!("Вместе с кнопками программ", "With the app buttons", ja: "アプリのボタンと一緒", pt: "Junto com os botões dos aplicativos", zh: "与应用按钮在一起", es: "Junto a los botones de las apps", de: "Zusammen mit den App-Schaltflächen", fr: "Avec les boutons des applications", tr: "Uygulama düğmeleriyle birlikte", tw: "與應用程式按鈕在一起", ko: "앱 버튼과 함께 배치").to_string()), (true, t!("Отдельно, в самом углу", "On its own, in the corner", ja: "単独で隅に配置", pt: "Sozinho, no canto", zh: "单独放在角落", es: "Aparte, en la esquina", de: "Für sich, in der Ecke", fr: "À part, dans le coin", tr: "Köşede tek başına", tw: "獨立放在角落", ko: "모서리에 따로 배치").to_string())];
-            vec![
+            let mut rows = vec![
                 head(t!("Где стоят", "Where they sit", ja: "配置", pt: "Onde ficam", zh: "位置", es: "Dónde van", de: "Wo sie stehen", fr: "Leur position", tr: "Nerede dursunlar?", tw: "位置", ko: "배치")),
                 choice(t!("Кнопки программ", "App buttons", ja: "アプリのボタン", pt: "Botões dos aplicativos", zh: "应用按钮", es: "Botones de las apps", de: "App-Schaltflächen", fr: "Boutons des applications", tr: "Uygulama düğmeleri", tw: "應用程式按鈕", ko: "앱 버튼"), &align, st::align_left(), |on| {
                     st::set_align_left(on);
@@ -346,6 +357,12 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 toggle(t!("Широкое поле поиска", "Wide search field", ja: "幅の広い検索ボックス", pt: "Campo de pesquisa largo", zh: "宽搜索框", es: "Campo de búsqueda ancho", de: "Breites Suchfeld", fr: "Champ de recherche large", tr: "Geniş arama alanı", tw: "寬搜尋方塊", ko: "넓은 검색창"), crate::opt(Opt::SearchPill) != 0, tb(|| flip(Opt::SearchPill))),
                 toggle(t!("Представление задач", "Task View", ja: "タスク ビュー", pt: "Visão de Tarefas", zh: "任务视图", es: "Vista de tareas", de: "Aufgabenansicht", fr: "Affichage des tâches", tr: "Görev Görünümü", tw: "工作檢視", ko: "작업 보기"), crate::opt(Opt::NoTaskView) == 0, tb(|| flip(Opt::NoTaskView))),
                 toggle(t!("Кнопки перезагрузки и выключения", "Restart and shut down buttons", ja: "再起動とシャットダウンのボタン", pt: "Botões de reiniciar e desligar", zh: "重启和关机按钮", es: "Botones de reiniciar y apagar", de: "Schaltflächen für Neustart und Herunterfahren", fr: "Boutons Redémarrer et Arrêter", tr: "Yeniden başlat ve kapat düğmeleri", tw: "重新啟動與關機按鈕", ko: "다시 시작 및 종료 버튼"), crate::power_shown(), tb(|| crate::set_power_shown(!crate::power_shown()))),
+                toggle(t!("Приложения в меню Пуск", "Pinned apps in Start", ja: "スタートのピン留めアプリ", pt: "Apps fixados no Iniciar", zh: "开始菜单中的固定应用", fr: "Applications épinglées dans Démarrer"), crate::start_layout::pins_enabled(crate::opt(Opt::NoPins) != 0), || {
+                    flip(Opt::NoPins);
+                    fly::set_pins_enabled(crate::opt(Opt::NoPins) == 0);
+                    fly::start_layout_changed();
+                    relook(false);
+                }),
                 toggle(t!("Баннер магазина модов в Пуске", "Mod store banner in Start", ja: "スタートの MOD ストア バナー", pt: "Faixa da loja de mods no Iniciar", zh: "开始菜单里的模组商店横幅", es: "Banner de la tienda de mods en Inicio", de: "Mod-Store-Banner im Start", fr: "Bannière de la boutique de mods dans Démarrer", tr: "Başlat'ta mod mağazası afişi", tw: "「開始」功能表中的模組商店橫幅", ko: "시작 메뉴의 모드 스토어 배너"), crate::opt(Opt::NoStore) == 0, tb(|| flip(Opt::NoStore))),
                 toggle(t!("Сенсорная клавиатура", "Touch keyboard", ja: "タッチ キーボード", pt: "Teclado virtual", zh: "触摸键盘", es: "Teclado táctil", de: "Touchtastatur", fr: "Clavier tactile", tr: "Dokunmatik klavye", tw: "觸控式鍵盤", ko: "터치 키보드"), crate::opt(Opt::Keyboard) != 0, tb(|| flip(Opt::Keyboard))),
                 // Windows 10's "Always show all icons" is its default, Windows 11's per-icon choices seed the list instead
@@ -361,7 +378,28 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     flip(Opt::MemWidget);
                     crate::widgets::poll();
                 })),
-            ]
+            ];
+            if crate::start_layout::pins_enabled(crate::opt(Opt::NoPins) != 0) {
+                rows.push(head(t!("Макет меню Пуск", "Start layout", ja: "スタートのレイアウト", pt: "Layout do Iniciar", zh: "开始菜单布局", fr: "Disposition de Démarrer")));
+                rows.push(choice(t!("Размер плиток Пуска", "Start tile size", ja: "スタート タイルのサイズ", pt: "Tamanho dos blocos do Iniciar", zh: "开始菜单磁贴大小", fr: "Taille des vignettes de Démarrer"), &[
+                    (1u32, t!("Petites vignettes", "Small tiles", ja: "小さいタイル", pt: "Blocos pequenos", zh: "小磁贴", fr: "Petites vignettes").to_string()),
+                    (2u32, t!("Vignettes moyennes", "Medium tiles", ja: "中サイズのタイル", pt: "Blocos médios", zh: "中磁贴", fr: "Vignettes moyennes").to_string()),
+                    (3u32, t!("Grandes vignettes", "Large tiles", ja: "大きいタイル", pt: "Blocos grandes", zh: "大磁贴", fr: "Grandes vignettes").to_string()),
+                ], match crate::opt(Opt::PinSize) { 1 => 1, 3 => 3, _ => 2 }, |v| {
+                    crate::set_opt(Opt::PinSize, if v == 2 { 0 } else { v });
+                    fly::start_layout_changed();
+                    relook(false);
+                }));
+                rows.push(choice(t!("Макет A/B панели", "A/B panel layout", ja: "A/B パネル レイアウト", pt: "Layout A/B do painel", zh: "A/B 面板布局", fr: "Disposition A/B du panneau"), &[
+                    (false, t!("A — compact", "A — compact", ja: "A — コンパクト", pt: "A — compacto", zh: "A — 紧凑", fr: "A — compact").to_string()),
+                    (true, t!("B — large", "B — wide", ja: "B — ワイド", pt: "B — amplo", zh: "B — 宽屏", fr: "B — large").to_string()),
+                ], crate::opt(Opt::StartWide) != 0, |wide| {
+                    crate::set_opt(Opt::StartWide, wide as u32);
+                    fly::start_layout_changed();
+                    relook(false);
+                }));
+            }
+            rows
         }
         4 => vec![
             head(t!("Окна", "Windows", ja: "ウィンドウ", pt: "Janelas", zh: "窗口", es: "Ventanas", de: "Fenster", fr: "Fenêtres", tr: "Pencereler", tw: "視窗", ko: "창")),

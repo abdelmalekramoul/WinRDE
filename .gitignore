@@ -5,3 +5,8 @@ target/
 *.log
 .claude/
 CLAUDE.md
+.agent-notes/
+
+# Python bytecode
+__pycache__/
+*.pyc

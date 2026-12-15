@@ -1550,4 +1550,3 @@ mod tests {
         assert_eq!(descendants(&parents, &[9]), vec![9]);
     }
 }
-

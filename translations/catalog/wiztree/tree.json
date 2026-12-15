@@ -1,0 +1,14 @@
+[
+  {
+    "english": "Reading the MFT of {drive}: ...",
+    "french": "Lecture de la MFT de {drive}…"
+  },
+  {
+    "english": "Click: open folder / show file    Ctrl+click: reveal in Explorer    Right click, Backspace: up    Tab: drive    F5: rescan",
+    "french": "Clic : ouvrir le dossier / afficher le fichier    Ctrl+clic : afficher dans l’Explorateur    Clic droit, Retour arrière : remonter    Tab : lecteur    F5 : réanalyser"
+  },
+  {
+    "english": "WinRust Disk needs administrator rights to read the drives, and Windows did not give them. Open it from the Start menu.",
+    "french": "WinRust Disk a besoin des droits d’administrateur pour lire les lecteurs, mais Windows ne les lui a pas accordés. Ouvrez-le depuis le menu Démarrer."
+  }
+]

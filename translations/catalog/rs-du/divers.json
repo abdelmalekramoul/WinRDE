@@ -1,0 +1,22 @@
+[
+  {
+    "english": "{drive}: {0} records, {1} total ({2}), {3:.2}s",
+    "french": "{drive} : {0} enregistrements, {1} au total ({2}), {3 :.2}s"
+  },
+  {
+    "english": "logical",
+    "french": "logique"
+  },
+  {
+    "english": "on disk",
+    "french": "sur le disque"
+  },
+  {
+    "english": "\nFolders (depth <= {depth}):",
+    "french": "\nDossiers (profondeur <= {depth}) :"
+  },
+  {
+    "english": "\nFiles:",
+    "french": "\nFichiers :"
+  }
+]

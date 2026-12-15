@@ -1,0 +1,330 @@
+[
+  {
+    "english": "Run new task",
+    "french": "Exécuter une nouvelle tâche"
+  },
+  {
+    "english": "End task",
+    "french": "Terminer la tâche"
+  },
+  {
+    "english": "Efficiency mode",
+    "french": "Mode d’efficacité"
+  },
+  {
+    "english": "Start",
+    "french": "Démarrer"
+  },
+  {
+    "english": "Stop",
+    "french": "Arrêter"
+  },
+  {
+    "english": "Enable",
+    "french": "Activer"
+  },
+  {
+    "english": "Disable",
+    "french": "Désactiver"
+  },
+  {
+    "english": "Delete rule",
+    "french": "Supprimer la règle"
+  },
+  {
+    "english": "Task Manager",
+    "french": "Gestionnaire des tâches"
+  },
+  {
+    "english": "Collapse",
+    "french": "Réduire"
+  },
+  {
+    "english": "Expand",
+    "french": "Développer"
+  },
+  {
+    "english": "End process tree",
+    "french": "Terminer l’arborescence des processus"
+  },
+  {
+    "english": "Suspend",
+    "french": "Suspendre"
+  },
+  {
+    "english": "Resume",
+    "french": "Reprendre"
+  },
+  {
+    "english": "Priority",
+    "french": "Priorité"
+  },
+  {
+    "english": "CPU cores",
+    "french": "Cœurs du processeur"
+  },
+  {
+    "english": "All cores",
+    "french": "Tous les cœurs"
+  },
+  {
+    "english": "Half of the cores only",
+    "french": "La moitié des cœurs uniquement"
+  },
+  {
+    "english": "Open file location",
+    "french": "Ouvrir l’emplacement du fichier"
+  },
+  {
+    "english": "Copy command line",
+    "french": "Copier la ligne de commande"
+  },
+  {
+    "english": "Rule: lower priority when CPU > 25% for over 60 s",
+    "french": "Règle : réduire la priorité si le processeur dépasse 25 % pendant plus de 60 s"
+  },
+  {
+    "english": "Rule: notify when CPU > 25% for over 60 s",
+    "french": "Règle : avertir si le processeur dépasse 25 % pendant plus de 60 s"
+  },
+  {
+    "english": "Start service",
+    "french": "Démarrer le service"
+  },
+  {
+    "english": "Stop service",
+    "french": "Arrêter le service"
+  },
+  {
+    "english": "Export to CSV",
+    "french": "Exporter au format CSV"
+  },
+  {
+    "english": "Theme",
+    "french": "Thème"
+  },
+  {
+    "english": "Light",
+    "french": "Clair"
+  },
+  {
+    "english": "Dark",
+    "french": "Sombre"
+  },
+  {
+    "english": "System",
+    "french": "Système"
+  },
+  {
+    "english": "Settings",
+    "french": "Paramètres"
+  },
+  {
+    "english": "Restart as administrator",
+    "french": "Redémarrer en tant qu’administrateur"
+  },
+  {
+    "english": "Show window",
+    "french": "Afficher la fenêtre"
+  },
+  {
+    "english": "Closing the window minimizes to tray",
+    "french": "La fermeture de la fenêtre réduit l’application dans la zone de notification"
+  },
+  {
+    "english": "Start with Windows",
+    "french": "Démarrer avec Windows"
+  },
+  {
+    "english": "Per-process network (ETW, administrator)",
+    "french": "Réseau par processus (ETW, administrateur)"
+  },
+  {
+    "english": "Exit",
+    "french": "Quitter"
+  },
+  {
+    "english": "Running as administrator was cancelled",
+    "french": "Le lancement en tant qu’administrateur a été annulé"
+  },
+  {
+    "english": "Closing the window will minimize to tray",
+    "french": "La fermeture de la fenêtre réduira l’application dans la zone de notification"
+  },
+  {
+    "english": "Closing the window will quit the program",
+    "french": "La fermeture de la fenêtre quittera le programme"
+  },
+  {
+    "english": "The program will start with Windows (straight to the tray)",
+    "french": "Le programme démarrera avec Windows (directement dans la zone de notification)"
+  },
+  {
+    "english": "Autostart is disabled",
+    "french": "Le démarrage automatique est désactivé"
+  },
+  {
+    "english": "Could not change autostart",
+    "french": "Impossible de modifier le démarrage automatique"
+  },
+  {
+    "english": "Per-process network needs administrator rights - run the program as administrator",
+    "french": "Le réseau par processus nécessite les droits d’administrateur : exécutez le programme en tant qu’administrateur"
+  },
+  {
+    "english": "Per-process network is off",
+    "french": "Le réseau par processus est désactivé"
+  },
+  {
+    "english": "Per-process network is on ('Network' column)",
+    "french": "Le réseau par processus est activé (colonne « Réseau »)"
+  },
+  {
+    "english": "Could not start ETW",
+    "french": "Impossible de démarrer ETW"
+  },
+  {
+    "english": "GPU temperature is read continuously",
+    "french": "La température du GPU est lue en continu"
+  },
+  {
+    "english": "GPU temperature is read only on the GPU page",
+    "french": "La température du GPU est lue uniquement dans la page GPU"
+  },
+  {
+    "english": "Select a row in the list first",
+    "french": "Sélectionnez d’abord une ligne dans la liste"
+  },
+  {
+    "english": "Rule deleted",
+    "french": "Règle supprimée"
+  },
+  {
+    "english": "Critical system processes (csrss, lsass, smss, etc.) are protected and skipped",
+    "french": "Les processus système critiques (csrss, lsass, smss, etc.) sont protégés et ignorés"
+  },
+  {
+    "english": "End {} processes (for a tree, together with their children)?",
+    "french": "Terminer {} processus (avec leurs enfants pour une arborescence) ?"
+  },
+  {
+    "english": "{what}: done ({ok})",
+    "french": "{what} : terminé ({ok})"
+  },
+  {
+    "english": "{what}: {ok} of {} succeeded - the rest need administrator rights{}",
+    "french": "{what} : {ok} sur {} ont réussi ; les autres nécessitent les droits d’administrateur{}"
+  },
+  {
+    "english": " (menu '…' → 'Restart as administrator')",
+    "french": " (menu « … » → « Redémarrer en tant qu’administrateur »)"
+  },
+  {
+    "english": "Ending",
+    "french": "Arrêt en cours"
+  },
+  {
+    "english": "Ended {ok} of {} (with children)",
+    "french": "{ok} sur {} terminés (avec les enfants)"
+  },
+  {
+    "english": "Suspending",
+    "french": "Suspension en cours"
+  },
+  {
+    "english": "Resuming",
+    "french": "Reprise en cours"
+  },
+  {
+    "english": "Efficiency mode on",
+    "french": "Mode d’efficacité activé"
+  },
+  {
+    "english": "Efficiency mode off",
+    "french": "Mode d’efficacité désactivé"
+  },
+  {
+    "english": "Core affinity",
+    "french": "Affinité des cœurs"
+  },
+  {
+    "english": "File path unavailable (system or protected process)",
+    "french": "Chemin du fichier indisponible (processus système ou protégé)"
+  },
+  {
+    "english": "Command line unavailable for this process",
+    "french": "Ligne de commande indisponible pour ce processus"
+  },
+  {
+    "english": "Command line copied",
+    "french": "Ligne de commande copiée"
+  },
+  {
+    "english": "This rule already exists ('Rules' page)",
+    "french": "Cette règle existe déjà (page « Règles »)"
+  },
+  {
+    "english": "Rule added: '{name}' - CPU > 25% for over 60 s",
+    "french": "Règle ajoutée : « {name} » — processeur > 25 % pendant plus de 60 s"
+  },
+  {
+    "english": "Service {n}: command sent",
+    "french": "Service {n} : commande envoyée"
+  },
+  {
+    "english": "Service {n}: access denied - run as administrator",
+    "french": "Service {n} : accès refusé — exécutez en tant qu’administrateur"
+  },
+  {
+    "english": "Service {n}: Win32 error {e}",
+    "french": "Service {n} : erreur Win32 {e}"
+  },
+  {
+    "english": "enabled",
+    "french": "activé"
+  },
+  {
+    "english": "disabled - will not start with Windows",
+    "french": "désactivé — ne démarrera pas avec Windows"
+  },
+  {
+    "english": "'{}': administrator rights needed",
+    "french": "« {} » : droits d’administrateur requis"
+  },
+  {
+    "english": "'{}': Win32 error {e}",
+    "french": "« {} » : erreur Win32 {e}"
+  },
+  {
+    "english": "Defender will stop scanning build caches and game libraries (cargo, npm, pip, Steam, Epic…). A malicious file in those folders will not be caught when opened. Enable?",
+    "french": "Defender cessera d’analyser les caches de compilation et les bibliothèques de jeux (cargo, npm, pip, Steam, Epic…). Les fichiers malveillants présents dans ces dossiers ne seront pas détectés à leur ouverture. Activer ?"
+  },
+  {
+    "english": "Virtualization-based security and memory integrity turn off after a reboot: a malicious driver gets into the kernel more easily. Turn on?",
+    "french": "La sécurité basée sur la virtualisation et l’intégrité de la mémoire seront désactivées après un redémarrage : un pilote malveillant pourra plus facilement accéder au noyau. Activer ?"
+  },
+  {
+    "english": "{}: running…",
+    "french": "{} : en cours d’exécution…"
+  },
+  {
+    "english": "Confirmation",
+    "french": "Confirmation"
+  },
+  {
+    "english": "Nothing to export on this page",
+    "french": "Rien à exporter sur cette page"
+  },
+  {
+    "english": "Saved: {}",
+    "french": "Enregistré : {}"
+  },
+  {
+    "english": "Could not save CSV: {e}",
+    "french": "Impossible d’enregistrer le CSV : {e}"
+  },
+  {
+    "english": "Keep Task Manager running in the tray when you close the window?\n\nIn the tray it keeps collecting history and applying rules. You can change this later in Settings or in the tray icon's menu.",
+    "french": "Garder le Gestionnaire des tâches actif dans la zone de notification après la fermeture de la fenêtre ?\n\nDans la zone de notification, il continue à collecter l’historique et à appliquer les règles. Vous pourrez modifier ce choix plus tard dans Paramètres ou dans le menu de l’icône de notification."
+  }
+]

@@ -1,0 +1,350 @@
+[
+  {
+    "english": "Setup",
+    "french": "Installation"
+  },
+  {
+    "english": "Options",
+    "french": "Options"
+  },
+  {
+    "english": "Components",
+    "french": "Composants"
+  },
+  {
+    "english": "Installing",
+    "french": "Installation en cours"
+  },
+  {
+    "english": "Finish",
+    "french": "Terminé"
+  },
+  {
+    "english": "New version {} ›",
+    "french": "Nouvelle version {} ›"
+  },
+  {
+    "english": "Choose how to install WinRust.",
+    "french": "Choisissez comment installer WinRust."
+  },
+  {
+    "english": "{} components installed. Choose what to do.",
+    "french": "{} composants installés. Choisissez l’action à effectuer."
+  },
+  {
+    "english": "Installation options",
+    "french": "Options d’installation"
+  },
+  {
+    "english": "Running as administrator",
+    "french": "Exécution en tant qu’administrateur"
+  },
+  {
+    "english": "Not an administrator: run the installer as administrator",
+    "french": "Vous n’êtes pas administrateur : relancez l’installeur en tant qu’administrateur"
+  },
+  {
+    "english": "A restore point is made if System Protection is on",
+    "french": "Un point de restauration sera créé si la protection du système est activée"
+  },
+  {
+    "english": "Everything recommended is already there: the installed components are updated from this version, settings are kept.",
+    "french": "Tout ce qui est recommandé est déjà installé : les composants seront mis à jour avec cette version, sans modifier vos réglages."
+  },
+  {
+    "english": "Installs {}. Explorer and the Windows clean-up are left alone, nothing is removed.",
+    "french": "Installe {}. L’Explorateur et le nettoyage de Windows restent inchangés ; rien n’est supprimé."
+  },
+  {
+    "english": "Express (recommended)",
+    "french": "Express (recommandé)"
+  },
+  {
+    "english": "Custom (advanced)",
+    "french": "Personnalisée (avancé)"
+  },
+  {
+    "english": "Pick the components yourself, including the Explorer replacement, the Windows clean-up and removing what is installed.",
+    "french": "Choisissez vous-même les composants, notamment le remplacement de l’Explorateur, le nettoyage de Windows et la suppression des composants installés."
+  },
+  {
+    "english": "Try for 15 minutes without installing",
+    "french": "Essayer pendant 15 minutes sans installer"
+  },
+  {
+    "english": "Remove WinRust",
+    "french": "Désinstaller WinRust"
+  },
+  {
+    "english": "Next",
+    "french": "Suivant"
+  },
+  {
+    "english": "Update",
+    "french": "Mettre à jour"
+  },
+  {
+    "english": "Install",
+    "french": "Installer"
+  },
+  {
+    "english": "Custom installation",
+    "french": "Installation personnalisée"
+  },
+  {
+    "english": "Tick what should be installed. Unticking an installed component removes it.",
+    "french": "Cochez les composants à installer. Décocher un composant installé le supprimera."
+  },
+  {
+    "english": "Select none",
+    "french": "Tout désélectionner"
+  },
+  {
+    "english": "Select all",
+    "french": "Tout sélectionner"
+  },
+  {
+    "english": "Extras",
+    "french": "Options supplémentaires"
+  },
+  {
+    "english": "Only when you choose",
+    "french": "Uniquement sur demande"
+  },
+  {
+    "english": "Will be removed",
+    "french": "Sera supprimé"
+  },
+  {
+    "english": "Will be installed",
+    "french": "Sera installé"
+  },
+  {
+    "english": "Installed",
+    "french": "Installé"
+  },
+  {
+    "english": "Applied",
+    "french": "Appliqué"
+  },
+  {
+    "english": "Point at a component to read what it changes.",
+    "french": "Survolez un composant pour voir les modifications qu’il apporte."
+  },
+  {
+    "english": "Back",
+    "french": "Retour"
+  },
+  {
+    "english": "Nothing selected",
+    "french": "Aucun composant sélectionné"
+  },
+  {
+    "english": "Install ({a})",
+    "french": "Installer ({a})"
+  },
+  {
+    "english": "Remove ({r})",
+    "french": "Supprimer ({r})"
+  },
+  {
+    "english": "Apply +{a} −{r}",
+    "french": "Appliquer +{a} −{r}"
+  },
+  {
+    "english": "Removing WinRust",
+    "french": "Désinstallation de WinRust"
+  },
+  {
+    "english": "Installing WinRust",
+    "french": "Installation de WinRust"
+  },
+  {
+    "english": "Keep the window open until it finishes. The screen may flicker while Windows parts are swapped.",
+    "french": "Gardez cette fenêtre ouverte jusqu’à la fin. L’écran peut clignoter pendant le remplacement des composants Windows."
+  },
+  {
+    "english": "Bringing the stock Windows parts back…",
+    "french": "Restauration des composants Windows d’origine…"
+  },
+  {
+    "english": "Preparing and making a restore point…",
+    "french": "Préparation et création d’un point de restauration…"
+  },
+  {
+    "english": "Removing",
+    "french": "Suppression"
+  },
+  {
+    "english": "Done",
+    "french": "Terminé"
+  },
+  {
+    "english": "Removed",
+    "french": "Supprimé"
+  },
+  {
+    "english": "Installing…",
+    "french": "Installation…"
+  },
+  {
+    "english": "Removing…",
+    "french": "Suppression…"
+  },
+  {
+    "english": "Queued",
+    "french": "En attente"
+  },
+  {
+    "english": "WinRust has been removed",
+    "french": "WinRust a été désinstallé"
+  },
+  {
+    "english": "WinRust setup has finished",
+    "french": "L’installation de WinRust est terminée"
+  },
+  {
+    "english": "Finished, but not everything worked",
+    "french": "Terminé, mais certaines opérations ont échoué"
+  },
+  {
+    "english": "The error is shown below. The rest is installed; go back to the options to try again.",
+    "french": "L’erreur est indiquée ci-dessous. Le reste est installé ; revenez aux options pour réessayer."
+  },
+  {
+    "english": "Windows Search, the stock Task Manager, the taskbar and Explorer are back.",
+    "french": "La recherche Windows, le Gestionnaire des tâches, la barre des tâches et l’Explorateur sont restaurés."
+  },
+  {
+    "english": "The components are already running. No restart is needed.",
+    "french": "Les composants sont déjà actifs. Aucun redémarrage n’est nécessaire."
+  },
+  {
+    "english": "Component",
+    "french": "Composant"
+  },
+  {
+    "english": "Status",
+    "french": "État"
+  },
+  {
+    "english": "Failed",
+    "french": "Échec"
+  },
+  {
+    "english": "Close",
+    "french": "Fermer"
+  },
+  {
+    "english": "Cancel",
+    "french": "Annuler"
+  },
+  {
+    "english": "{} settings",
+    "french": "Paramètres de {}"
+  },
+  {
+    "english": "Hide the OneDrive icon",
+    "french": "Masquer l’icône OneDrive"
+  },
+  {
+    "english": "Sync keeps working",
+    "french": "La synchronisation continue de fonctionner"
+  },
+  {
+    "english": "Replace Explorer",
+    "french": "Remplacer l’Explorateur"
+  },
+  {
+    "english": "rust-explorer becomes the shell",
+    "french": "rust-explorer devient l’environnement de bureau"
+  },
+  {
+    "english": "Error: {e}",
+    "french": "Erreur : {e}"
+  },
+  {
+    "english": "Updated:",
+    "french": "Mis à jour :"
+  },
+  {
+    "english": "Installed:",
+    "french": "Installé :"
+  },
+  {
+    "english": "Removed:",
+    "french": "Supprimé :"
+  },
+  {
+    "english": " There are warnings (see %ProgramData%\\plugin-launcher\\install.log).",
+    "french": " Il y a des avertissements (voir %ProgramData%\\plugin-launcher\\install.log)."
+  },
+  {
+    "english": "Remove WinRust?",
+    "french": "Désinstaller WinRust ?"
+  },
+  {
+    "english": "All components will be removed. Windows Search, the stock Task Manager, the taskbar and regular Explorer come back.",
+    "french": "Tous les composants seront supprimés. La recherche Windows, le Gestionnaire des tâches, la barre des tâches et l’Explorateur seront restaurés."
+  },
+  {
+    "english": "Remove all",
+    "french": "Tout supprimer"
+  },
+  {
+    "english": "Update WinRust?",
+    "french": "Mettre WinRust à jour ?"
+  },
+  {
+    "english": "The installed components will be reinstalled from this version of the installer. Settings are kept.",
+    "french": "Les composants installés seront réinstallés depuis cette version de l’installeur. Vos réglages seront conservés."
+  },
+  {
+    "english": "To be installed: {}.",
+    "french": "À installer : {}."
+  },
+  {
+    "english": "To be removed: {} (the stock Windows parts come back).",
+    "french": "À supprimer : {} (les composants Windows d’origine seront restaurés)."
+  },
+  {
+    "english": "\n\nA restore point is made if System Protection is on.",
+    "french": "\n\nUn point de restauration est créé si la protection du système est activée."
+  },
+  {
+    "english": "Remove apps for good?",
+    "french": "Supprimer définitivement les applications ?"
+  },
+  {
+    "english": "Remove for good",
+    "french": "Supprimer définitivement"
+  },
+  {
+    "english": "Remove the selected?",
+    "french": "Supprimer les éléments sélectionnés ?"
+  },
+  {
+    "english": "Remove",
+    "french": "Supprimer"
+  },
+  {
+    "english": "Install the selected?",
+    "french": "Installer les éléments sélectionnés ?"
+  },
+  {
+    "english": "Apply the changes?",
+    "french": "Appliquer les modifications ?"
+  },
+  {
+    "english": "Apply",
+    "french": "Appliquer"
+  },
+  {
+    "english": "Language changed in every WinRust program.",
+    "french": "La langue a été changée dans tous les programmes WinRust."
+  },
+  {
+    "english": "Only this window switched: %ProgramData%\\WinRust\\lang.txt could not be written. Run the installer as administrator to apply the language everywhere.",
+    "french": "La langue n’a changé que dans cette fenêtre : impossible d’écrire %ProgramData%\\WinRust\\lang.txt. Relancez l’installeur en tant qu’administrateur pour appliquer la langue partout."
+  }
+]

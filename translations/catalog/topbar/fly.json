@@ -1,0 +1,402 @@
+[
+  {
+    "english": "Open network",
+    "french": "Réseau ouvert"
+  },
+  {
+    "english": "Secured",
+    "french": "Sécurisé"
+  },
+  {
+    "english": "January",
+    "french": "Janvier"
+  },
+  {
+    "english": "February",
+    "french": "Février"
+  },
+  {
+    "english": "March",
+    "french": "Mars"
+  },
+  {
+    "english": "April",
+    "french": "Avril"
+  },
+  {
+    "english": "May",
+    "french": "Mai"
+  },
+  {
+    "english": "June",
+    "french": "Juin"
+  },
+  {
+    "english": "July",
+    "french": "Juillet"
+  },
+  {
+    "english": "August",
+    "french": "Août"
+  },
+  {
+    "english": "September",
+    "french": "Septembre"
+  },
+  {
+    "english": "October",
+    "french": "Octobre"
+  },
+  {
+    "english": "November",
+    "french": "Novembre"
+  },
+  {
+    "english": "December",
+    "french": "Décembre"
+  },
+  {
+    "english": "Mo",
+    "french": "Lu"
+  },
+  {
+    "english": "Tu",
+    "french": "Ma"
+  },
+  {
+    "english": "We",
+    "french": "Me"
+  },
+  {
+    "english": "Th",
+    "french": "Je"
+  },
+  {
+    "english": "Fr",
+    "french": "Ve"
+  },
+  {
+    "english": "Sa",
+    "french": "Sa"
+  },
+  {
+    "english": "Su",
+    "french": "Di"
+  },
+  {
+    "english": "Programs and Features",
+    "french": "Programmes et fonctionnalités"
+  },
+  {
+    "english": "Device Manager",
+    "french": "Gestionnaire de périphériques"
+  },
+  {
+    "english": "Disk Management",
+    "french": "Gestion des disques"
+  },
+  {
+    "english": "Network Connections",
+    "french": "Connexions réseau"
+  },
+  {
+    "english": "System Properties",
+    "french": "Propriétés système"
+  },
+  {
+    "english": "Already in Start",
+    "french": "Déjà dans Démarrer"
+  },
+  {
+    "english": "Could not connect to “{ssid}”",
+    "french": "Impossible de se connecter à « {ssid} »"
+  },
+  {
+    "english": "Forgot “{ssid}”",
+    "french": "Réseau « {ssid} » oublié"
+  },
+  {
+    "english": "Could not forget “{ssid}”",
+    "french": "Impossible d’oublier le réseau « {ssid} »"
+  },
+  {
+    "english": "Could not save the network (wrong password format?)",
+    "french": "Impossible d’enregistrer le réseau (format de mot de passe incorrect ?)"
+  },
+  {
+    "english": "Disconnect",
+    "french": "Déconnecter"
+  },
+  {
+    "english": "Connect",
+    "french": "Connecter"
+  },
+  {
+    "english": "Forget network",
+    "french": "Oublier le réseau"
+  },
+  {
+    "english": "Known networks…",
+    "french": "Réseaux connus…"
+  },
+  {
+    "english": "Windows Settings",
+    "french": "Paramètres Windows"
+  },
+  {
+    "english": "Personalization",
+    "french": "Personnalisation"
+  },
+  {
+    "english": "Task Manager",
+    "french": "Gestionnaire des tâches"
+  },
+  {
+    "english": "Disk Cleaner",
+    "french": "Nettoyage de disque"
+  },
+  {
+    "english": "Safely remove hardware",
+    "french": "Retirer le périphérique en toute sécurité"
+  },
+  {
+    "english": "Bar settings",
+    "french": "Paramètres de la barre"
+  },
+  {
+    "english": "Close the bar",
+    "french": "Fermer la barre"
+  },
+  {
+    "english": "Remove Windows junk (irreversible)",
+    "french": "Supprimer les éléments superflus de Windows (irréversible)"
+  },
+  {
+    "english": "Open",
+    "french": "Ouvrir"
+  },
+  {
+    "english": "Remove from Start",
+    "french": "Retirer de Démarrer"
+  },
+  {
+    "english": "Add to Start",
+    "french": "Ajouter à Démarrer"
+  },
+  {
+    "english": "Run as administrator",
+    "french": "Exécuter en tant qu’administrateur"
+  },
+  {
+    "english": "Open file location",
+    "french": "Ouvrir l’emplacement du fichier"
+  },
+  {
+    "english": "No Bluetooth state, opening Settings",
+    "french": "État Bluetooth indisponible, ouverture des Paramètres"
+  },
+  {
+    "english": "Narrator",
+    "french": "Narrateur"
+  },
+  {
+    "english": "Magnifier",
+    "french": "Loupe"
+  },
+  {
+    "english": "Sticky keys",
+    "french": "Touches rémanentes"
+  },
+  {
+    "english": "Filter keys",
+    "french": "Touches filtres"
+  },
+  {
+    "english": "No internet connection to share, opening Settings",
+    "french": "Aucune connexion Internet à partager, ouverture des Paramètres"
+  },
+  {
+    "english": "The mod store comes with rust-search: install it from WinRust",
+    "french": "La boutique de mods est fournie avec rust-search : installez-le depuis WinRust"
+  },
+  {
+    "english": "Disconnected",
+    "french": "Déconnecté"
+  },
+  {
+    "english": "Connected",
+    "french": "Connecté"
+  },
+  {
+    "english": "Off",
+    "french": "Désactivé"
+  },
+  {
+    "english": "Not connected",
+    "french": "Non connecté"
+  },
+  {
+    "english": "On",
+    "french": "Activé"
+  },
+  {
+    "english": "None",
+    "french": "Aucun"
+  },
+  {
+    "english": "Bluetooth",
+    "french": "Bluetooth"
+  },
+  {
+    "english": "Airplane mode",
+    "french": "Mode avion"
+  },
+  {
+    "english": "Accessibility",
+    "french": "Accessibilité"
+  },
+  {
+    "english": "Energy saver",
+    "french": "Économiseur d’énergie"
+  },
+  {
+    "english": "Live captions",
+    "french": "Sous-titres en direct"
+  },
+  {
+    "english": "Mobile hotspot",
+    "french": "Point d’accès mobile"
+  },
+  {
+    "english": "Night light",
+    "french": "Éclairage nocturne"
+  },
+  {
+    "english": "Project",
+    "french": "Projeter"
+  },
+  {
+    "english": "Untitled",
+    "french": "Sans titre"
+  },
+  {
+    "english": "Nothing playing",
+    "french": "Aucune lecture en cours"
+  },
+  {
+    "english": "Notifications",
+    "french": "Notifications"
+  },
+  {
+    "english": "Clear all",
+    "french": "Tout effacer"
+  },
+  {
+    "english": "No new notifications",
+    "french": "Aucune nouvelle notification"
+  },
+  {
+    "english": "Windows does not share notifications",
+    "french": "Windows ne partage pas les notifications"
+  },
+  {
+    "english": "Turn on Windows location to see networks",
+    "french": "Activez la localisation Windows pour voir les réseaux"
+  },
+  {
+    "english": "Connected, no internet",
+    "french": "Connecté, sans accès à Internet"
+  },
+  {
+    "english": "Online over a cable",
+    "french": "Connecté par câble"
+  },
+  {
+    "english": "Turned off",
+    "french": "Désactivé"
+  },
+  {
+    "english": "Password for “{name}”",
+    "french": "Mot de passe de « {name} »"
+  },
+  {
+    "english": "Enter — connect · Esc — cancel",
+    "french": "Entrée — connecter · Échap — annuler"
+  },
+  {
+    "english": "No networks nearby",
+    "french": "Aucun réseau à proximité"
+  },
+  {
+    "english": "Turn Wi‑Fi on to see networks",
+    "french": "Activez le Wi‑Fi pour voir les réseaux"
+  },
+  {
+    "english": "Other networks",
+    "french": "Autres réseaux"
+  },
+  {
+    "english": "Connecting",
+    "french": "Connexion en cours"
+  },
+  {
+    "english": "Mbps",
+    "french": "Mbit/s"
+  },
+  {
+    "english": "Saved",
+    "french": "Enregistré"
+  },
+  {
+    "english": "Enter password",
+    "french": "Saisissez le mot de passe"
+  },
+  {
+    "english": "Network settings",
+    "french": "Paramètres réseau"
+  },
+  {
+    "english": "Type to search apps",
+    "french": "Saisissez du texte pour rechercher des applications"
+  },
+  {
+    "english": "Mod store",
+    "french": "Boutique de mods"
+  },
+  {
+    "english": "Features from the community, checked by a moderator",
+    "french": "Fonctionnalités proposées par la communauté et vérifiées par un modérateur"
+  },
+  {
+    "english": "All apps",
+    "french": "Toutes les applications"
+  },
+  {
+    "english": "Nothing here yet",
+    "french": "Rien pour le moment"
+  },
+  {
+    "english": "Drag an app or file onto the Start button to add it",
+    "french": "Faites glisser une application ou un fichier sur le bouton Démarrer pour l’ajouter"
+  },
+  {
+    "english": "Or search an app and right-click it → Add to Start",
+    "french": "Ou recherchez une application et faites un clic droit dessus → Ajouter à Démarrer"
+  },
+  {
+    "english": "No apps found",
+    "french": "Aucune application trouvée"
+  },
+  {
+    "english": "App",
+    "french": "Application"
+  },
+  {
+    "english": "Click again to restart",
+    "french": "Cliquez à nouveau pour redémarrer"
+  },
+  {
+    "english": "Click again to shut down",
+    "french": "Cliquez à nouveau pour arrêter l’ordinateur"
+  }
+]

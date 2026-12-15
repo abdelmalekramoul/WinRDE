@@ -1,0 +1,134 @@
+[
+  {
+    "english": "Device paired",
+    "french": "Appareil associé"
+  },
+  {
+    "english": "Already paired",
+    "french": "Déjà associé"
+  },
+  {
+    "english": "The device refused to pair",
+    "french": "L’appareil a refusé l’association"
+  },
+  {
+    "english": "This device needs a PIN: pair it in Windows' own settings",
+    "french": "Cet appareil nécessite un code PIN : associez-le dans les paramètres de Windows"
+  },
+  {
+    "english": "Could not pair (code {})",
+    "french": "Impossible d’associer (code {})"
+  },
+  {
+    "english": "PIN: {}  (compare with the device)",
+    "french": "PIN : {}  (à comparer avec l’appareil)"
+  },
+  {
+    "english": "Could not pair: {}",
+    "french": "Impossible d’associer : {}"
+  },
+  {
+    "english": "Device removed",
+    "french": "Appareil supprimé"
+  },
+  {
+    "english": "Could not remove (code {})",
+    "french": "Impossible de supprimer (code {})"
+  },
+  {
+    "english": "Could not remove: {}",
+    "french": "Impossible de supprimer : {}"
+  },
+  {
+    "english": "error {}",
+    "french": "erreur {}"
+  },
+  {
+    "english": "No internet connection to share",
+    "french": "Aucune connexion Internet à partager"
+  },
+  {
+    "english": "{} Gbps",
+    "french": "{} Gbit/s"
+  },
+  {
+    "english": "{} Mbps",
+    "french": "{} Mbit/s"
+  },
+  {
+    "english": "Not connected",
+    "french": "Non connecté"
+  },
+  {
+    "english": "Internet",
+    "french": "Internet"
+  },
+  {
+    "english": "No address (DHCP)",
+    "french": "Aucune adresse (DHCP)"
+  },
+  {
+    "english": "No internet",
+    "french": "Pas d’accès à Internet"
+  },
+  {
+    "english": "Connected",
+    "french": "Connecté"
+  },
+  {
+    "english": "Description",
+    "french": "Description"
+  },
+  {
+    "english": "Gateway",
+    "french": "Passerelle"
+  },
+  {
+    "english": "IP assignment",
+    "french": "Attribution IP"
+  },
+  {
+    "english": "Automatic (DHCP)",
+    "french": "Automatique (DHCP)"
+  },
+  {
+    "english": "Manual",
+    "french": "Manuelle"
+  },
+  {
+    "english": "Received / sent",
+    "french": "Reçu / envoyé"
+  },
+  {
+    "english": "WEP key: 5 or 13 characters (or 10/26 hex digits)",
+    "french": "Clé WEP : 5 ou 13 caractères (ou 10/26 chiffres hexadécimaux)"
+  },
+  {
+    "english": "Password: 8 to 63 characters",
+    "french": "Mot de passe : 8 à 63 caractères"
+  },
+  {
+    "english": "code {}",
+    "french": "code {}"
+  },
+  {
+    "english": "No Wi-Fi adapter",
+    "french": "Aucun adaptateur Wi-Fi"
+  },
+  {
+    "english": "Windows refused to save networks (policy)",
+    "french": "Windows a refusé d’enregistrer les réseaux (stratégie)"
+  },
+  {
+    "english": "Profile rejected: {}",
+    "french": "Profil refusé : {}"
+  },
+  {
+    "english": "Could not start connecting",
+    "french": "Impossible de démarrer la connexion"
+  },
+  {
+    "english": "Could not save the credentials: {}",
+    "french": "Impossible d’enregistrer les identifiants : {}"
+  }
+]

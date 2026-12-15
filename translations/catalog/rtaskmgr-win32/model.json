@@ -1,0 +1,262 @@
+[
+  {
+    "english": "Processes",
+    "french": "Processus"
+  },
+  {
+    "english": "Performance",
+    "french": "Performances"
+  },
+  {
+    "english": "App history",
+    "french": "Historique des applications"
+  },
+  {
+    "english": "Startup",
+    "french": "Démarrage"
+  },
+  {
+    "english": "Users",
+    "french": "Utilisateurs"
+  },
+  {
+    "english": "Details",
+    "french": "Détails"
+  },
+  {
+    "english": "Services",
+    "french": "Services"
+  },
+  {
+    "english": "What's slow",
+    "french": "Ce qui ralentit"
+  },
+  {
+    "english": "Rules",
+    "french": "Règles"
+  },
+  {
+    "english": "Settings",
+    "french": "Paramètres"
+  },
+  {
+    "english": "Speed",
+    "french": "Vitesse"
+  },
+  {
+    "english": "Name",
+    "french": "Nom"
+  },
+  {
+    "english": "Status",
+    "french": "État"
+  },
+  {
+    "english": "CPU",
+    "french": "Processeur"
+  },
+  {
+    "english": "Memory",
+    "french": "Mémoire"
+  },
+  {
+    "english": "Disk",
+    "french": "Disque"
+  },
+  {
+    "english": "Network",
+    "french": "Réseau"
+  },
+  {
+    "english": "Suspicious",
+    "french": "Suspect"
+  },
+  {
+    "english": "User",
+    "french": "Utilisateur"
+  },
+  {
+    "english": "Commit size",
+    "french": "Taille de validation"
+  },
+  {
+    "english": "Command line",
+    "french": "Ligne de commande"
+  },
+  {
+    "english": "Description",
+    "french": "Description"
+  },
+  {
+    "english": "Publisher",
+    "french": "Éditeur"
+  },
+  {
+    "english": "Slows boot by",
+    "french": "Ralentit le démarrage de"
+  },
+  {
+    "english": "Command",
+    "french": "Commande"
+  },
+  {
+    "english": "Time",
+    "french": "Durée"
+  },
+  {
+    "english": "CPU %",
+    "french": "Processeur %"
+  },
+  {
+    "english": "Memory %",
+    "french": "Mémoire %"
+  },
+  {
+    "english": "I/O KB/s",
+    "french": "E/S Ko/s"
+  },
+  {
+    "english": "Network KB/s",
+    "french": "Réseau Ko/s"
+  },
+  {
+    "english": "Top consumer",
+    "french": "Plus gros consommateur"
+  },
+  {
+    "english": "What",
+    "french": "Élément"
+  },
+  {
+    "english": "What it does",
+    "french": "Description"
+  },
+  {
+    "english": "Process",
+    "french": "Processus"
+  },
+  {
+    "english": "Condition",
+    "french": "Condition"
+  },
+  {
+    "english": "Action",
+    "french": "Action"
+  },
+  {
+    "english": "Times triggered",
+    "french": "Nombre de déclenchements"
+  },
+  {
+    "english": "{} MB",
+    "french": "{} Mo"
+  },
+  {
+    "english": "0 MB/s",
+    "french": "0 Mo/s"
+  },
+  {
+    "english": "{} MB/s",
+    "french": "{} Mo/s"
+  },
+  {
+    "english": "0 Mbps",
+    "french": "0 Mbit/s"
+  },
+  {
+    "english": "{} Mbps",
+    "french": "{} Mbit/s"
+  },
+  {
+    "english": "Service host: {s}",
+    "french": "Hôte de service : {s}"
+  },
+  {
+    "english": "Why flagged:",
+    "french": "Pourquoi signalé :"
+  },
+  {
+    "english": " (processes: {})",
+    "french": " (processus : {})"
+  },
+  {
+    "english": "\n… and {} more reasons",
+    "french": "\n… et {} autres raisons"
+  },
+  {
+    "english": "Suspended",
+    "french": "Suspendu"
+  },
+  {
+    "english": "Efficiency",
+    "french": "Efficacité"
+  },
+  {
+    "english": "Service host",
+    "french": "Hôte de service"
+  },
+  {
+    "english": "Running",
+    "french": "En cours d’exécution"
+  },
+  {
+    "english": "Stopped",
+    "french": "Arrêté"
+  },
+  {
+    "english": "+{} s",
+    "french": "+{} s"
+  },
+  {
+    "english": "administrator needed",
+    "french": "droits d’administrateur requis"
+  },
+  {
+    "english": "Enabled",
+    "french": "Activé"
+  },
+  {
+    "english": "Disabled",
+    "french": "Désactivé"
+  },
+  {
+    "english": "Source: {}.{}",
+    "french": "Source : {}.{}"
+  },
+  {
+    "english": " Administrator rights are needed to change it.",
+    "french": " Les droits d’administrateur sont requis pour le modifier."
+  },
+  {
+    "english": "On",
+    "french": "Activé"
+  },
+  {
+    "english": "Off",
+    "french": "Désactivé"
+  },
+  {
+    "english": "Running…",
+    "french": "En cours d’exécution…"
+  },
+  {
+    "english": "Unavailable: {s}",
+    "french": "Indisponible : {s}"
+  },
+  {
+    "english": "any",
+    "french": "toute"
+  },
+  {
+    "english": "CPU > {:.0}% for over {} s",
+    "french": "Processeur > { :.0} % pendant plus de {} s"
+  },
+  {
+    "english": "Lower priority",
+    "french": "Réduire la priorité"
+  },
+  {
+    "english": "Notify",
+    "french": "Avertir"
+  }
+]

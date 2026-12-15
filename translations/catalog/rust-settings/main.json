@@ -1,0 +1,658 @@
+[
+  {
+    "english": "Single display",
+    "french": "Écran unique"
+  },
+  {
+    "english": "Extend",
+    "french": "Étendre"
+  },
+  {
+    "english": "Duplicate",
+    "french": "Dupliquer"
+  },
+  {
+    "english": "PC screen only",
+    "french": "Écran du PC uniquement"
+  },
+  {
+    "english": "Second screen only",
+    "french": "Second écran uniquement"
+  },
+  {
+    "english": "This is the main display",
+    "french": "Ceci est l’écran principal"
+  },
+  {
+    "english": "Make main",
+    "french": "Définir comme écran principal"
+  },
+  {
+    "english": "Landscape",
+    "french": "Paysage"
+  },
+  {
+    "english": "Portrait",
+    "french": "Portrait"
+  },
+  {
+    "english": "Landscape (flipped)",
+    "french": "Paysage (retourné)"
+  },
+  {
+    "english": "Portrait (flipped)",
+    "french": "Portrait (retourné)"
+  },
+  {
+    "english": "Language changed in every WinRust program.",
+    "french": "La langue a été changée dans tous les programmes WinRust."
+  },
+  {
+    "english": "Only this window switched: %ProgramData%\\WinRust\\lang.txt could not be written. Run the installer as administrator to apply the language everywhere.",
+    "french": "La langue n’a changé que dans cette fenêtre : impossible d’écrire %ProgramData%\\WinRust\\lang.txt. Relancez l’installeur en tant qu’administrateur pour appliquer la langue partout."
+  },
+  {
+    "english": "Off",
+    "french": "Désactivé"
+  },
+  {
+    "english": "Low · {} K",
+    "french": "Faible · {} K"
+  },
+  {
+    "english": "Medium · {} K",
+    "french": "Moyen · {} K"
+  },
+  {
+    "english": "Strong · {} K",
+    "french": "Fort · {} K"
+  },
+  {
+    "english": "Maximum · {} K",
+    "french": "Maximal · {} K"
+  },
+  {
+    "english": "Connected  ·  right click: disconnect, forget",
+    "french": "Connecté  ·  clic droit : déconnecter ou oublier"
+  },
+  {
+    "english": "Saved",
+    "french": "Enregistré"
+  },
+  {
+    "english": "Enterprise (802.1X)  ·  user name and password",
+    "french": "Entreprise (802.1X)  ·  nom d’utilisateur et mot de passe"
+  },
+  {
+    "english": "Enterprise with certificates: not supported",
+    "french": "Entreprise avec certificats : non pris en charge"
+  },
+  {
+    "english": "Open network",
+    "french": "Réseau ouvert"
+  },
+  {
+    "english": "Secured  ·  {}",
+    "french": "Sécurisé  ·  {}"
+  },
+  {
+    "english": "Connections",
+    "french": "Connexions"
+  },
+  {
+    "english": "Wi-Fi is off by the hardware switch",
+    "french": "Le Wi-Fi est désactivé par le commutateur matériel"
+  },
+  {
+    "english": "Windows hides the networks",
+    "french": "Windows masque les réseaux"
+  },
+  {
+    "english": "turn on location for desktop apps",
+    "french": "activez la localisation pour les applications de bureau"
+  },
+  {
+    "english": "Other network…",
+    "french": "Autre réseau…"
+  },
+  {
+    "english": "Mobile hotspot",
+    "french": "Point d’accès mobile"
+  },
+  {
+    "english": "Share the internet over Wi-Fi",
+    "french": "Partager la connexion Internet via le Wi-Fi"
+  },
+  {
+    "english": "Hotspot: no internet connection to share",
+    "french": "Point d’accès : aucune connexion Internet à partager"
+  },
+  {
+    "english": "Network name",
+    "french": "Nom du réseau"
+  },
+  {
+    "english": "Network password",
+    "french": "Mot de passe du réseau"
+  },
+  {
+    "english": "Last error",
+    "french": "Dernière erreur"
+  },
+  {
+    "english": "VPN connections",
+    "french": "Connexions VPN"
+  },
+  {
+    "english": "none set up",
+    "french": "aucune configuration"
+  },
+  {
+    "english": "Connected",
+    "french": "Connecté"
+  },
+  {
+    "english": "Disconnected",
+    "french": "Déconnecté"
+  },
+  {
+    "english": "Proxy",
+    "french": "Proxy"
+  },
+  {
+    "english": "Use a proxy server",
+    "french": "Utiliser un serveur proxy"
+  },
+  {
+    "english": "Proxy address",
+    "french": "Adresse du proxy"
+  },
+  {
+    "english": "Setup script (PAC)",
+    "french": "Script de configuration (PAC)"
+  },
+  {
+    "english": "Displays",
+    "french": "Écrans"
+  },
+  {
+    "english": "Display",
+    "french": "Écran"
+  },
+  {
+    "english": "Multiple displays",
+    "french": "Écrans multiples"
+  },
+  {
+    "english": "Main display",
+    "french": "Écran principal"
+  },
+  {
+    "english": "Selected display",
+    "french": "Écran sélectionné"
+  },
+  {
+    "english": "Resolution",
+    "french": "Résolution"
+  },
+  {
+    "english": "Refresh rate",
+    "french": "Fréquence de rafraîchissement"
+  },
+  {
+    "english": "Scale",
+    "french": "Échelle"
+  },
+  {
+    "english": "Orientation",
+    "french": "Orientation"
+  },
+  {
+    "english": "HDR",
+    "french": "HDR"
+  },
+  {
+    "english": "Colour",
+    "french": "Couleur"
+  },
+  {
+    "english": "Night light",
+    "french": "Éclairage nocturne"
+  },
+  {
+    "english": "Output",
+    "french": "Sortie"
+  },
+  {
+    "english": "Output device",
+    "french": "Périphérique de sortie"
+  },
+  {
+    "english": "Volume",
+    "french": "Volume"
+  },
+  {
+    "english": "Mute",
+    "french": "Muet"
+  },
+  {
+    "english": "Input",
+    "french": "Entrée"
+  },
+  {
+    "english": "Input device",
+    "french": "Périphérique d’entrée"
+  },
+  {
+    "english": "Microphone",
+    "french": "Microphone"
+  },
+  {
+    "english": "Microphone muted",
+    "french": "Microphone coupé"
+  },
+  {
+    "english": "Volume per app",
+    "french": "Volume par application"
+  },
+  {
+    "english": "Apps with sound",
+    "french": "Applications avec du son"
+  },
+  {
+    "english": "none right now",
+    "french": "aucune pour le moment"
+  },
+  {
+    "english": "Power",
+    "french": "Alimentation"
+  },
+  {
+    "english": "Battery",
+    "french": "Batterie"
+  },
+  {
+    "english": "Power plan",
+    "french": "Mode de gestion de l’alimentation"
+  },
+  {
+    "english": "Turn screen off after",
+    "french": "Éteindre l’écran après"
+  },
+  {
+    "english": "Sleep after",
+    "french": "Mise en veille après"
+  },
+  {
+    "english": "Storage",
+    "french": "Stockage"
+  },
+  {
+    "english": "Storage Sense (auto cleanup)",
+    "french": "Storage Sense (nettoyage automatique)"
+  },
+  {
+    "english": "Drive {}:",
+    "french": "Lecteur {} :"
+  },
+  {
+    "english": "{} free of {}",
+    "french": "{} libres sur {}"
+  },
+  {
+    "english": "Disk cleanup",
+    "french": "Nettoyage de disque"
+  },
+  {
+    "english": "Temporary files (older than a day)",
+    "french": "Fichiers temporaires (de plus d’un jour)"
+  },
+  {
+    "english": "Recycle Bin",
+    "french": "Corbeille"
+  },
+  {
+    "english": "empty",
+    "french": "vide"
+  },
+  {
+    "english": "Bluetooth: no adapter",
+    "french": "Bluetooth : aucun adaptateur"
+  },
+  {
+    "english": "Airplane mode",
+    "french": "Mode avion"
+  },
+  {
+    "english": "Paired devices",
+    "french": "Appareils associés"
+  },
+  {
+    "english": "Devices",
+    "french": "Appareils"
+  },
+  {
+    "english": "none",
+    "french": "aucun"
+  },
+  {
+    "english": "Paired",
+    "french": "Associé"
+  },
+  {
+    "english": "Nearby devices",
+    "french": "Appareils à proximité"
+  },
+  {
+    "english": "Find devices",
+    "french": "Rechercher des appareils"
+  },
+  {
+    "english": "searching…",
+    "french": "recherche…"
+  },
+  {
+    "english": "Pair",
+    "french": "Associer"
+  },
+  {
+    "english": "File transfer",
+    "french": "Transfert de fichiers"
+  },
+  {
+    "english": "Send files",
+    "french": "Envoyer des fichiers"
+  },
+  {
+    "english": "Receive files",
+    "french": "Recevoir des fichiers"
+  },
+  {
+    "english": "Installed programs: {}",
+    "french": "Programmes installés : {}"
+  },
+  {
+    "english": "install date",
+    "french": "date d’installation"
+  },
+  {
+    "english": "name",
+    "french": "nom"
+  },
+  {
+    "english": "Sort by",
+    "french": "Trier par"
+  },
+  {
+    "english": "Not checked yet",
+    "french": "Pas encore vérifié"
+  },
+  {
+    "english": "Up to date",
+    "french": "À jour"
+  },
+  {
+    "english": "Updates available: {}",
+    "french": "Mises à jour disponibles : {}"
+  },
+  {
+    "english": "Windows Update",
+    "french": "Windows Update"
+  },
+  {
+    "english": "Status",
+    "french": "État"
+  },
+  {
+    "english": "Result",
+    "french": "Résultat"
+  },
+  {
+    "english": "Update",
+    "french": "Mettre à jour"
+  },
+  {
+    "english": "Check for updates",
+    "french": "Rechercher des mises à jour"
+  },
+  {
+    "english": "Download and install",
+    "french": "Télécharger et installer"
+  },
+  {
+    "english": "needs administrator rights",
+    "french": "droits d’administrateur requis"
+  },
+  {
+    "english": "What programs add to the right-click menu",
+    "french": "Quels programmes ajoutent des éléments au menu contextuel"
+  },
+  {
+    "english": "Takes effect",
+    "french": "Prise en compte"
+  },
+  {
+    "english": "after the file manager restarts or you sign in again",
+    "french": "après le redémarrage du gestionnaire de fichiers ou une nouvelle ouverture de session"
+  },
+  {
+    "english": "Sound",
+    "french": "Son"
+  },
+  {
+    "english": "Power & storage",
+    "french": "Alimentation et stockage"
+  },
+  {
+    "english": "Network",
+    "french": "Réseau"
+  },
+  {
+    "english": "Apps",
+    "french": "Applications"
+  },
+  {
+    "english": "Personalization",
+    "french": "Personnalisation"
+  },
+  {
+    "english": "Interface language",
+    "french": "Langue de l’interface"
+  },
+  {
+    "english": "Desktop background",
+    "french": "Arrière-plan du bureau"
+  },
+  {
+    "english": "Choose a picture…",
+    "french": "Choisir une image…"
+  },
+  {
+    "english": "Appearance",
+    "french": "Apparence"
+  },
+  {
+    "english": "Dark theme for apps",
+    "french": "Thème sombre pour les applications"
+  },
+  {
+    "english": "Dark theme for the system",
+    "french": "Thème sombre pour le système"
+  },
+  {
+    "english": "Transparency effects",
+    "french": "Effets de transparence"
+  },
+  {
+    "english": "Accent color on title bars",
+    "french": "Couleur d’accentuation des barres de titre"
+  },
+  {
+    "english": "Right-click menu",
+    "french": "Menu contextuel"
+  },
+  {
+    "english": "About",
+    "french": "À propos"
+  },
+  {
+    "english": "Device",
+    "french": "Appareil"
+  },
+  {
+    "english": "Computer name",
+    "french": "Nom de l’ordinateur"
+  },
+  {
+    "english": "Memory",
+    "french": "Mémoire"
+  },
+  {
+    "english": "Edition",
+    "french": "Édition"
+  },
+  {
+    "english": "Version",
+    "french": "Version"
+  },
+  {
+    "english": "Build",
+    "french": "Numéro de build"
+  },
+  {
+    "english": "Connecting…",
+    "french": "Connexion…"
+  },
+  {
+    "english": "Click again",
+    "french": "Cliquez à nouveau"
+  },
+  {
+    "english": "Keep this mode? Enter keeps it, Esc or {} s goes back",
+    "french": "Conserver ce mode ? Entrée pour le garder, Échap ou {} s pour revenir en arrière"
+  },
+  {
+    "english": "Hotspot network name (up to 32 bytes)",
+    "french": "Nom du réseau du point d’accès (32 octets maximum)"
+  },
+  {
+    "english": "New hotspot password (8–63 ASCII characters)",
+    "french": "Nouveau mot de passe du point d’accès (8 à 63 caractères ASCII)"
+  },
+  {
+    "english": "Hidden network name",
+    "french": "Nom du réseau masqué"
+  },
+  {
+    "english": "Proxy: host:port (empty: remove)",
+    "french": "Proxy : hôte :port (vide : supprimer)"
+  },
+  {
+    "english": "PAC script address (empty: remove)",
+    "french": "Adresse du script PAC (vide : supprimer)"
+  },
+  {
+    "english": "User name for \"{}\" (domain\\name)",
+    "french": "Nom d’utilisateur pour « {} » (domain\\name)"
+  },
+  {
+    "english": "Password for \"{}\"",
+    "french": "Mot de passe pour « {} »"
+  },
+  {
+    "english": "Password for \"{}\" (empty: open)",
+    "french": "Mot de passe pour « {} » (vide : réseau ouvert)"
+  },
+  {
+    "english": "Uninstalling \"{}\"",
+    "french": "Désinstallation de « {} »"
+  },
+  {
+    "english": "Could not start uninstalling \"{}\"",
+    "french": "Impossible de démarrer la désinstallation de « {} »"
+  },
+  {
+    "english": "VPN \"{}\" disconnected",
+    "french": "VPN « {} » déconnecté"
+  },
+  {
+    "english": "Connecting to \"{}\"…",
+    "french": "Connexion à « {} »…"
+  },
+  {
+    "english": "VPN \"{}\" connected",
+    "french": "VPN « {} » connecté"
+  },
+  {
+    "english": "Cleaning…",
+    "french": "Nettoyage…"
+  },
+  {
+    "english": "Wallpaper changed",
+    "french": "Fond d’écran modifié"
+  },
+  {
+    "english": "Recycle Bin emptied",
+    "french": "Corbeille vidée"
+  },
+  {
+    "english": "Pairing…",
+    "french": "Association…"
+  },
+  {
+    "english": "The Bluetooth file transfer wizard (fsquirt.exe) was not found",
+    "french": "L’assistant de transfert de fichiers Bluetooth (fsquirt.exe) est introuvable"
+  },
+  {
+    "english": "Network name: 1 to 32 bytes",
+    "french": "Nom du réseau : 1 à 32 octets"
+  },
+  {
+    "english": "Not a valid address",
+    "french": "Adresse non valide"
+  },
+  {
+    "english": "Password: 8 to 63 ASCII characters",
+    "french": "Mot de passe : 8 à 63 caractères ASCII"
+  },
+  {
+    "english": "Enter the user name",
+    "french": "Saisissez le nom d’utilisateur"
+  },
+  {
+    "english": "Disconnect or forget: right click",
+    "french": "Déconnecter ou oublier : clic droit"
+  },
+  {
+    "english": "This network signs in with a certificate: not supported",
+    "french": "La connexion à ce réseau utilise un certificat : non pris en charge"
+  },
+  {
+    "english": "Connect",
+    "french": "Connecter"
+  },
+  {
+    "english": "Disconnect",
+    "french": "Déconnecter"
+  },
+  {
+    "english": "Forget network",
+    "french": "Oublier le réseau"
+  },
+  {
+    "english": "Could not connect to \"{}\": {}",
+    "french": "Impossible de se connecter à « {} » : {}"
+  },
+  {
+    "english": "\"{}\" did not answer in 30 s",
+    "french": "« {} » n’a pas répondu en 30 s"
+  },
+  {
+    "english": "Windows did not accept that arrangement",
+    "french": "Windows n’a pas accepté cette disposition"
+  },
+  {
+    "english": "Settings",
+    "french": "Paramètres"
+  }
+]

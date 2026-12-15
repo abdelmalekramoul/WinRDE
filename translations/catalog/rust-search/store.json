@@ -1,0 +1,94 @@
+[
+  {
+    "english": "WinRust mod store",
+    "french": "Boutique de mods WinRust"
+  },
+  {
+    "english": "Loading the catalog…",
+    "french": "Chargement du catalogue…"
+  },
+  {
+    "english": "No connection to GitHub. Installed mods keep working",
+    "french": "Aucune connexion à GitHub. Les mods installés continuent de fonctionner."
+  },
+  {
+    "english": "No mods in the store yet",
+    "french": "Aucun mod dans la boutique pour le moment"
+  },
+  {
+    "english": "Make the first one: \"Make your own mod\" below — once a moderator checks it, everyone gets it",
+    "french": "Soyez le premier : « Créez votre propre mod » ci-dessous. Après vérification par un modérateur, il sera accessible à tous."
+  },
+  {
+    "english": "Nothing found",
+    "french": "Aucun résultat"
+  },
+  {
+    "english": "✓ Checked",
+    "french": "✓ Vérifié"
+  },
+  {
+    "english": "Not checked",
+    "french": "Non vérifié"
+  },
+  {
+    "english": "Downloading…",
+    "french": "Téléchargement…"
+  },
+  {
+    "english": "Remove",
+    "french": "Supprimer"
+  },
+  {
+    "english": "Install",
+    "french": "Installer"
+  },
+  {
+    "english": "Script",
+    "french": "Script"
+  },
+  {
+    "english": "Commands",
+    "french": "Commandes"
+  },
+  {
+    "english": "{kind}  ·  {}",
+    "french": "{kind}  ·  {}"
+  },
+  {
+    "english": "Installed",
+    "french": "Installé"
+  },
+  {
+    "english": "Mod store",
+    "french": "Boutique de mods"
+  },
+  {
+    "english": "Features made by the WinRust community. ✓ means checked and signed by a moderator",
+    "french": "Fonctionnalités créées par la communauté WinRust. ✓ indique qu’elles ont été vérifiées et signées par un modérateur"
+  },
+  {
+    "english": "Search mods",
+    "french": "Rechercher des mods"
+  },
+  {
+    "english": "All",
+    "french": "Tout"
+  },
+  {
+    "english": "Mods folder",
+    "french": "Dossier des mods"
+  },
+  {
+    "english": "How to write mods",
+    "french": "Comment créer des mods"
+  },
+  {
+    "english": "New mod",
+    "french": "Nouveau mod"
+  },
+  {
+    "english": "{} mods  ·  {} installed",
+    "french": "{} mods  ·  {} installés"
+  }
+]

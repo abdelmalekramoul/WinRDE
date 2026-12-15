@@ -1,0 +1,242 @@
+[
+  {
+    "english": "Today",
+    "french": "Aujourd’hui"
+  },
+  {
+    "english": "Yesterday",
+    "french": "Hier"
+  },
+  {
+    "english": "Earlier this week",
+    "french": "Plus tôt cette semaine"
+  },
+  {
+    "english": "Last week",
+    "french": "La semaine dernière"
+  },
+  {
+    "english": "Earlier this month",
+    "french": "Plus tôt ce mois-ci"
+  },
+  {
+    "english": "Last month",
+    "french": "Le mois dernier"
+  },
+  {
+    "english": "Earlier this year",
+    "french": "Plus tôt cette année"
+  },
+  {
+    "english": "A long time ago",
+    "french": "Il y a longtemps"
+  },
+  {
+    "english": "File folder",
+    "french": "Dossier"
+  },
+  {
+    "english": "{} file",
+    "french": "{} fichier"
+  },
+  {
+    "english": "File",
+    "french": "Fichier"
+  },
+  {
+    "english": "Open",
+    "french": "Ouvrir"
+  },
+  {
+    "english": "Copy",
+    "french": "Copie"
+  },
+  {
+    "english": "Extract here",
+    "french": "Extraire ici"
+  },
+  {
+    "english": "Open cmd as administrator",
+    "french": "Ouvrir l’invite de commandes en tant qu’administrateur"
+  },
+  {
+    "english": "Open PowerShell as administrator",
+    "french": "Ouvrir PowerShell en tant qu’administrateur"
+  },
+  {
+    "english": "Open in Terminal",
+    "french": "Ouvrir dans le terminal"
+  },
+  {
+    "english": "Open in VS Code",
+    "french": "Ouvrir dans VS Code"
+  },
+  {
+    "english": "Open cmd here",
+    "french": "Ouvrir l’invite de commandes ici"
+  },
+  {
+    "english": "Compress to ZIP",
+    "french": "Compresser en ZIP"
+  },
+  {
+    "english": "Rename",
+    "french": "Renommer"
+  },
+  {
+    "english": "Unpin from Quick access",
+    "french": "Désépingler de l’accès rapide"
+  },
+  {
+    "english": "Pin to Quick access",
+    "french": "Épingler à l’accès rapide"
+  },
+  {
+    "english": "New folder",
+    "french": "Nouveau dossier"
+  },
+  {
+    "english": "New text file",
+    "french": "Nouveau fichier texte"
+  },
+  {
+    "english": "Paste",
+    "french": "Coller"
+  },
+  {
+    "english": "Name",
+    "french": "Nom"
+  },
+  {
+    "english": "Date modified",
+    "french": "Date de modification"
+  },
+  {
+    "english": "Type",
+    "french": "Type"
+  },
+  {
+    "english": "Size",
+    "french": "Taille"
+  },
+  {
+    "english": "Ascending",
+    "french": "Croissant"
+  },
+  {
+    "english": "Descending",
+    "french": "Décroissant"
+  },
+  {
+    "english": "Folders first",
+    "french": "Dossiers en premier"
+  },
+  {
+    "english": "Sort by",
+    "french": "Trier par"
+  },
+  {
+    "english": "Preview on hover",
+    "french": "Aperçu au survol"
+  },
+  {
+    "english": "Hidden items",
+    "french": "Éléments masqués"
+  },
+  {
+    "english": "Group by date",
+    "french": "Grouper par date"
+  },
+  {
+    "english": "All folders in one window",
+    "french": "Tous les dossiers dans une seule fenêtre"
+  },
+  {
+    "english": "Sort icons by name",
+    "french": "Trier les icônes par nom"
+  },
+  {
+    "english": "Sort icons by date",
+    "french": "Trier les icônes par date"
+  },
+  {
+    "english": "Sort icons by size",
+    "french": "Trier les icônes par taille"
+  },
+  {
+    "english": "Arrange icons",
+    "french": "Organiser les icônes"
+  },
+  {
+    "english": "Desktop size (icons and text)",
+    "french": "Taille du bureau (icônes et texte)"
+  },
+  {
+    "english": "Large icons",
+    "french": "Grandes icônes"
+  },
+  {
+    "english": "Small icons",
+    "french": "Petites icônes"
+  },
+  {
+    "english": "Show desktop icons",
+    "french": "Afficher les icônes du bureau"
+  },
+  {
+    "english": "Hide desktop icons",
+    "french": "Masquer les icônes du bureau"
+  },
+  {
+    "english": "Display settings",
+    "french": "Paramètres d’affichage"
+  },
+  {
+    "english": "Personalize",
+    "french": "Personnaliser"
+  },
+  {
+    "english": "Refresh",
+    "french": "Actualiser"
+  },
+  {
+    "english": "Disk usage (WinRust Disk)",
+    "french": "Utilisation du disque (WinRust Disk)"
+  },
+  {
+    "english": "Properties",
+    "french": "Propriétés"
+  },
+  {
+    "english": "New text document.txt",
+    "french": "Nouveau document texte.txt"
+  },
+  {
+    "english": "Recycle Bin",
+    "french": "Corbeille"
+  },
+  {
+    "english": " for “{}”",
+    "french": " pour « {} »"
+  },
+  {
+    "english": ", stopped early: narrow the search",
+    "french": ", arrêtée prématurément : affinez la recherche"
+  },
+  {
+    "english": " in this folder",
+    "french": " dans ce dossier"
+  },
+  {
+    "english": "search: {} - nothing{}{}",
+    "french": "recherche : {} — aucun résultat{}{}"
+  },
+  {
+    "english": "search: {} - {} hits{}{}",
+    "french": "recherche : {} — {} résultats{}{}"
+  },
+  {
+    "english": "Search files on every drive",
+    "french": "Rechercher des fichiers sur tous les lecteurs"
+  }
+]

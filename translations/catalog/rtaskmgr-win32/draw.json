@@ -1,0 +1,418 @@
+[
+  {
+    "english": "No data",
+    "french": "Aucune donnée"
+  },
+  {
+    "english": "Nothing found",
+    "french": "Aucun résultat"
+  },
+  {
+    "english": "Light",
+    "french": "Clair"
+  },
+  {
+    "english": "Dark",
+    "french": "Sombre"
+  },
+  {
+    "english": "System",
+    "french": "Système"
+  },
+  {
+    "english": "administrator needed",
+    "french": "droits d’administrateur requis"
+  },
+  {
+    "english": "60 seconds",
+    "french": "60 secondes"
+  },
+  {
+    "english": "Theme",
+    "french": "Thème"
+  },
+  {
+    "english": "Light, dark or follow the system",
+    "french": "Clair, sombre ou selon le système"
+  },
+  {
+    "english": "Closing the window minimizes to tray",
+    "french": "La fermeture de la fenêtre réduit l’application dans la zone de notification"
+  },
+  {
+    "english": "The program keeps collecting history and applying rules; bring the window back with Ctrl+Alt+T",
+    "french": "Le programme continue à collecter l’historique et à appliquer les règles ; affichez de nouveau la fenêtre avec Ctrl+Alt+T"
+  },
+  {
+    "english": "Start with Windows",
+    "french": "Démarrer avec Windows"
+  },
+  {
+    "english": "Straight to the tray, no window",
+    "french": "Directement dans la zone de notification, sans fenêtre"
+  },
+  {
+    "english": "Per-process network",
+    "french": "Réseau par processus"
+  },
+  {
+    "english": "'Network' column in Processes (ETW). Needs administrator rights",
+    "french": "Colonne « Réseau » dans Processus (ETW). Nécessite les droits d’administrateur"
+  },
+  {
+    "english": "Always read GPU temperature",
+    "french": "Toujours lire la température du GPU"
+  },
+  {
+    "english": "Otherwise the temperature is read only on the GPU page. Constant polling can wake a laptop's discrete GPU",
+    "french": "Sinon, la température n’est lue que dans la page GPU. Les interrogations constantes peuvent réveiller le GPU dédié d’un ordinateur portable."
+  },
+  {
+    "english": "{} GB",
+    "french": "{} Go"
+  },
+  {
+    "english": "{} MB",
+    "french": "{} Mo"
+  },
+  {
+    "english": "{} KB",
+    "french": "{} Ko"
+  },
+  {
+    "english": "{} Kbps",
+    "french": "{} Kbps"
+  },
+  {
+    "english": "{} Mbps",
+    "french": "{} Mbit/s"
+  },
+  {
+    "english": "{} Gbps",
+    "french": "{} Gbit/s"
+  },
+  {
+    "english": "Virtual adapter",
+    "french": "Adaptateur virtuel"
+  },
+  {
+    "english": "{} MB/s",
+    "french": "{} Mo/s"
+  },
+  {
+    "english": "CPU",
+    "french": "Processeur"
+  },
+  {
+    "english": "{:.0}%  {} GHz",
+    "french": "{ :.0} %  {} GHz"
+  },
+  {
+    "english": "% utilization",
+    "french": " % d’utilisation"
+  },
+  {
+    "english": "Utilization",
+    "french": "Utilisation"
+  },
+  {
+    "english": "Speed",
+    "french": "Vitesse"
+  },
+  {
+    "english": "{} GHz",
+    "french": "{} GHz"
+  },
+  {
+    "english": "Processes",
+    "french": "Processus"
+  },
+  {
+    "english": "Threads",
+    "french": "Threads"
+  },
+  {
+    "english": "Handles",
+    "french": "Handles"
+  },
+  {
+    "english": "Up time",
+    "french": "Durée de fonctionnement"
+  },
+  {
+    "english": "Base speed:",
+    "french": "Vitesse de base :"
+  },
+  {
+    "english": "Sockets:",
+    "french": "Sockets :"
+  },
+  {
+    "english": "Cores:",
+    "french": "Cœurs :"
+  },
+  {
+    "english": "Logical processors:",
+    "french": "Processeurs logiques :"
+  },
+  {
+    "english": "Virtualization:",
+    "french": "Virtualisation :"
+  },
+  {
+    "english": "Enabled",
+    "french": "Activé"
+  },
+  {
+    "english": "Disabled",
+    "french": "Désactivé"
+  },
+  {
+    "english": "L1 cache:",
+    "french": "Cache L1 :"
+  },
+  {
+    "english": "L2 cache:",
+    "french": "Cache L2 :"
+  },
+  {
+    "english": "L3 cache:",
+    "french": "Cache L3 :"
+  },
+  {
+    "english": "Speed:",
+    "french": "Vitesse :"
+  },
+  {
+    "english": "{} MT/s",
+    "french": "{} MT/s"
+  },
+  {
+    "english": "Slots used:",
+    "french": "Emplacements utilisés :"
+  },
+  {
+    "english": "{} of {}",
+    "french": "{} sur {}"
+  },
+  {
+    "english": "Form factor:",
+    "french": "Format :"
+  },
+  {
+    "english": "Hardware reserved:",
+    "french": "Réservée au matériel :"
+  },
+  {
+    "english": "Type:",
+    "french": "Type :"
+  },
+  {
+    "english": "Manufacturer:",
+    "french": "Fabricant :"
+  },
+  {
+    "english": "In use {}",
+    "french": "Utilisée {}"
+  },
+  {
+    "english": "Modified {}",
+    "french": "Modifiée {}"
+  },
+  {
+    "english": "Standby {}",
+    "french": "En attente {}"
+  },
+  {
+    "english": "Free {}",
+    "french": "Libre {}"
+  },
+  {
+    "english": "Memory",
+    "french": "Mémoire"
+  },
+  {
+    "english": "Memory usage",
+    "french": "Utilisation de la mémoire"
+  },
+  {
+    "english": "In use (compressed)",
+    "french": "Utilisée (compressée)"
+  },
+  {
+    "english": "In use",
+    "french": "Utilisée"
+  },
+  {
+    "english": "Available",
+    "french": "Disponible"
+  },
+  {
+    "english": "Committed",
+    "french": "Validée"
+  },
+  {
+    "english": "Cached",
+    "french": "En cache"
+  },
+  {
+    "english": "Paged pool",
+    "french": "Pool paginé"
+  },
+  {
+    "english": "Non-paged pool",
+    "french": "Pool non paginé"
+  },
+  {
+    "english": "Memory composition: {}",
+    "french": "Composition de la mémoire : {}"
+  },
+  {
+    "english": "Disk {} ({})",
+    "french": "Disque {} ({})"
+  },
+  {
+    "english": "Local disk",
+    "french": "Disque local"
+  },
+  {
+    "english": "Active time",
+    "french": "Temps d’activité"
+  },
+  {
+    "english": "Transfer rate",
+    "french": "Débit de transfert"
+  },
+  {
+    "english": "Average response time",
+    "french": "Temps de réponse moyen"
+  },
+  {
+    "english": "{} ms",
+    "french": "{} ms"
+  },
+  {
+    "english": "Read speed",
+    "french": "Vitesse de lecture"
+  },
+  {
+    "english": "Write speed",
+    "french": "Vitesse d’écriture"
+  },
+  {
+    "english": "Capacity:",
+    "french": "Capacité :"
+  },
+  {
+    "english": "Formatted:",
+    "french": "Formaté :"
+  },
+  {
+    "english": "System disk:",
+    "french": "Disque système :"
+  },
+  {
+    "english": "Yes",
+    "french": "Oui"
+  },
+  {
+    "english": "No",
+    "french": "Non"
+  },
+  {
+    "english": "Page file:",
+    "french": "Fichier d’échange :"
+  },
+  {
+    "english": "S: {} R: {}",
+    "french": "E : {} R : {}"
+  },
+  {
+    "english": "Throughput",
+    "french": "Débit"
+  },
+  {
+    "english": "Send",
+    "french": "Envoyés"
+  },
+  {
+    "english": "Receive",
+    "french": "Reçus"
+  },
+  {
+    "english": "Adapter name:",
+    "french": "Nom de l’adaptateur :"
+  },
+  {
+    "english": "Connection type:",
+    "french": "Type de connexion :"
+  },
+  {
+    "english": "Link speed:",
+    "french": "Vitesse de liaison :"
+  },
+  {
+    "english": "{:.0} Mbps",
+    "french": "{ :.0} Mbps"
+  },
+  {
+    "english": "Copy",
+    "french": "Copie"
+  },
+  {
+    "english": "Video encode",
+    "french": "Encodage vidéo"
+  },
+  {
+    "english": "Video decode",
+    "french": "Décodage vidéo"
+  },
+  {
+    "english": "Dedicated GPU memory usage",
+    "french": "Utilisation de la mémoire dédiée du GPU"
+  },
+  {
+    "english": "Shared GPU memory usage",
+    "french": "Utilisation de la mémoire partagée du GPU"
+  },
+  {
+    "english": "Shared GPU memory",
+    "french": "Mémoire partagée du GPU"
+  },
+  {
+    "english": "GPU memory",
+    "french": "Mémoire du GPU"
+  },
+  {
+    "english": "GPU temperature",
+    "french": "Température du GPU"
+  },
+  {
+    "english": "Dedicated GPU memory:",
+    "french": "Mémoire dédiée du GPU :"
+  },
+  {
+    "english": "Driver version:",
+    "french": "Version du pilote :"
+  },
+  {
+    "english": "Driver date:",
+    "french": "Date du pilote :"
+  },
+  {
+    "english": "DirectX version:",
+    "french": "Version de DirectX :"
+  },
+  {
+    "english": "Physical location:",
+    "french": "Emplacement physique :"
+  },
+  {
+    "english": "{:.0} MB",
+    "french": "{ :.0} Mo"
+  },
+  {
+    "english": "{:.1} MB",
+    "french": "{ :.1} Mo"
+  }
+]

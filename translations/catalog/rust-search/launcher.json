@@ -1,0 +1,254 @@
+[
+  {
+    "english": "Application",
+    "french": "Application"
+  },
+  {
+    "english": "Run",
+    "french": "Exécuter"
+  },
+  {
+    "english": "Program",
+    "french": "Programme"
+  },
+  {
+    "english": "Recent",
+    "french": "Récents"
+  },
+  {
+    "english": "Windows cannot find '{}'. Make sure you typed the name correctly, and then try again.",
+    "french": "Windows ne trouve pas « {} ». Vérifiez que le nom est correct, puis réessayez."
+  },
+  {
+    "english": "Could not download the mod {file}. Check the internet connection.",
+    "french": "Impossible de télécharger le mod {file}. Vérifiez votre connexion Internet."
+  },
+  {
+    "english": "The mod {file} changed after the moderator checked it and will not be installed.",
+    "french": "Le mod {file} a été modifié après sa vérification par un modérateur et ne sera pas installé."
+  },
+  {
+    "english": "✓ Checked by a WinRust moderator",
+    "french": "✓ Vérifié par un modérateur WinRust"
+  },
+  {
+    "english": "⚠ Not checked by a moderator: install only if you trust the author",
+    "french": "⚠ Non vérifié par un modérateur : installez-le uniquement si vous faites confiance à son auteur"
+  },
+  {
+    "english": "The mod {file} has an error:\n{e}",
+    "french": "Le mod {file} contient une erreur :\n{e}"
+  },
+  {
+    "english": "Asks for no permissions: only its own hotkeys, commands and messages.",
+    "french": "Ne demande aucune autorisation : uniquement ses propres raccourcis clavier, commandes et messages."
+  },
+  {
+    "english": "Asks for:\n• {}",
+    "french": "Demande les autorisations suivantes :\n• {}"
+  },
+  {
+    "english": "{}\nAuthor: {}\n{}\n\n{can}\n\nScript mods run in the WinRust sandbox: they cannot start programs or touch your files.",
+    "french": "{}\nAuteur : {}\n{}\n\n{can}\n\nLes mods scriptés s’exécutent dans l’environnement isolé de WinRust : ils ne peuvent ni lancer de programmes ni accéder à vos fichiers."
+  },
+  {
+    "english": "hotkey:",
+    "french": "raccourci clavier :"
+  },
+  {
+    "english": "command:",
+    "french": "commande :"
+  },
+  {
+    "english": "at logon:",
+    "french": "à l’ouverture de session :"
+  },
+  {
+    "english": "It runs, with your normal rights:\n{}",
+    "french": "Il s’exécute avec vos droits habituels :\n{}"
+  },
+  {
+    "english": "Install the mod {file}?\n\n{mark}\n\n{body}",
+    "french": "Installer le mod {file} ?\n\n{mark}\n\n{body}"
+  },
+  {
+    "english": "Mod error: {e}",
+    "french": "Erreur du mod : {e}"
+  },
+  {
+    "english": "Remove the mod {file}?",
+    "french": "Supprimer le mod {file} ?"
+  },
+  {
+    "english": "The mod {} did not load:\n{e}",
+    "french": "Le mod {} ne s’est pas chargé :\n{e}"
+  },
+  {
+    "english": "Open",
+    "french": "Ouvrir"
+  },
+  {
+    "english": "Run as administrator",
+    "french": "Exécuter en tant qu’administrateur"
+  },
+  {
+    "english": "Show in folder",
+    "french": "Afficher dans le dossier"
+  },
+  {
+    "english": "Add to Start",
+    "french": "Ajouter à Démarrer"
+  },
+  {
+    "english": "Rename",
+    "french": "Renommer"
+  },
+  {
+    "english": "Move to Recycle Bin",
+    "french": "Déplacer vers la Corbeille"
+  },
+  {
+    "english": "Delete forever + clean registry",
+    "french": "Supprimer définitivement et nettoyer le registre"
+  },
+  {
+    "english": "This is a protected system location.",
+    "french": "Cet emplacement système est protégé."
+  },
+  {
+    "english": "{} could not be removed (in use or access denied):",
+    "french": "{} n’a pas pu être supprimé (utilisé ou accès refusé) :"
+  },
+  {
+    "english": "... and {} more",
+    "french": "… et {} de plus"
+  },
+  {
+    "english": "The registry was not touched. Close the program using them and try again.",
+    "french": "Le registre n’a pas été modifié. Fermez le programme qui les utilise, puis réessayez."
+  },
+  {
+    "english": "Some files are still there",
+    "french": "Certains fichiers sont toujours présents"
+  },
+  {
+    "english": "{} removed ({})",
+    "french": "{} supprimé ({})"
+  },
+  {
+    "english": "No registry entries pointed to it.",
+    "french": "Aucune entrée du registre ne pointait vers cet élément."
+  },
+  {
+    "english": "Deleted",
+    "french": "Supprimé"
+  },
+  {
+    "english": "Registry left as is: the backup could not be written ({}).",
+    "french": "Registre inchangé : impossible d’écrire la sauvegarde ({})."
+  },
+  {
+    "english": "Deleted, registry kept",
+    "french": "Supprimé, registre conservé"
+  },
+  {
+    "english": "{} removed",
+    "french": "{} supprimé"
+  },
+  {
+    "english": "{} need administrator rights and were left in place",
+    "french": "{} nécessitent des droits administrateur et n’ont pas été supprimés"
+  },
+  {
+    "english": "Checking what will be removed…",
+    "french": "Vérification des éléments à supprimer…"
+  },
+  {
+    "english": "Counting files and searching the registry. Nothing is deleted yet.",
+    "french": "Comptage des fichiers et recherche dans le registre. Rien n’a encore été supprimé."
+  },
+  {
+    "english": "Deleting…",
+    "french": "Suppression…"
+  },
+  {
+    "english": "Esc hides this card; the result waits for the next Alt+Space.",
+    "french": "Échap masque cette fenêtre ; le résultat s’affichera au prochain Alt+Espace."
+  },
+  {
+    "english": "No registry entries point to it.",
+    "french": "Aucune entrée du registre ne pointe vers cet élément."
+  },
+  {
+    "english": "{} point to it and will be removed:",
+    "french": "{} éléments du registre y font référence et seront supprimés :"
+  },
+  {
+    "english": "+ {} more",
+    "french": "+ {} de plus"
+  },
+  {
+    "english": "Delete forever?",
+    "french": "Supprimer définitivement ?"
+  },
+  {
+    "english": "Files skip the Recycle Bin and cannot be restored.",
+    "french": "Les fichiers ne passent pas par la Corbeille et ne peuvent pas être restaurés."
+  },
+  {
+    "english": "Files skip the Recycle Bin. Registry entries are saved to a .reg backup first.",
+    "french": "Les fichiers ne passent pas par la Corbeille. Les entrées du registre sont d’abord enregistrées dans une sauvegarde .reg."
+  },
+  {
+    "english": "Cancel",
+    "french": "Annuler"
+  },
+  {
+    "english": "Delete forever",
+    "french": "Supprimer définitivement"
+  },
+  {
+    "english": "Backup (double-click to restore): {}",
+    "french": "Sauvegarde (double-cliquez pour restaurer) : {}"
+  },
+  {
+    "english": "Close",
+    "french": "Fermer"
+  },
+  {
+    "english": "Show backup",
+    "french": "Afficher la sauvegarde"
+  },
+  {
+    "english": "Type a program, folder, document or website",
+    "french": "Saisissez le nom d’un programme, dossier, document ou site web"
+  },
+  {
+    "english": "Files, apps, commands  ·  mods opens the mod store",
+    "french": "Fichiers, applications, commandes · « mods » ouvre la boutique de mods"
+  },
+  {
+    "english": "No results",
+    "french": "Aucun résultat"
+  },
+  {
+    "english": "↵ run     Ctrl+Shift+↵ as administrator     Tab complete     Esc close",
+    "french": "↵ exécuter     Ctrl+Shift+↵ en tant qu’administrateur     Tab compléter     Esc fermer"
+  },
+  {
+    "english": "Type the new name     ↵ rename     Esc cancel",
+    "french": "Saisissez le nouveau nom     ↵ renommer     Esc annuler"
+  },
+  {
+    "english": "↑↓ select     ↵ open     Ctrl+↵ folder     Right-click menu     Esc close{}",
+    "french": "↑↓ sélectionner     ↵ ouvrir     Ctrl+↵ dossier     menu clic droit     Esc fermer{}"
+  },
+  {
+    "english": "Remove from Start",
+    "french": "Retirer de Démarrer"
+  },
+  {
+    "english": "Alt+Space is taken (is the launcher already running?)",
+    "french": "Alt+Espace est déjà utilisé (le lanceur est-il déjà en cours d’exécution ?)"
+  }
+]

@@ -1,0 +1,94 @@
+[
+  {
+    "english": "Today, {}",
+    "french": "Aujourd’hui, {}"
+  },
+  {
+    "english": "Yesterday, {}",
+    "french": "Hier, {}"
+  },
+  {
+    "english": "Nothing found",
+    "french": "Aucun résultat"
+  },
+  {
+    "english": "This folder is empty",
+    "french": "Ce dossier est vide"
+  },
+  {
+    "english": "{} selected",
+    "french": "{} élément(s) sélectionné(s)"
+  },
+  {
+    "english": "Name",
+    "french": "Nom"
+  },
+  {
+    "english": "Date",
+    "french": "Date"
+  },
+  {
+    "english": "Type",
+    "french": "Type"
+  },
+  {
+    "english": "Size",
+    "french": "Taille"
+  },
+  {
+    "english": "Unpin from Quick access",
+    "french": "Désépingler de l’accès rapide"
+  },
+  {
+    "english": "Quick access",
+    "french": "Accès rapide"
+  },
+  {
+    "english": "Home",
+    "french": "Accueil"
+  },
+  {
+    "english": "Desktop",
+    "french": "Bureau"
+  },
+  {
+    "english": "Downloads",
+    "french": "Téléchargements"
+  },
+  {
+    "english": "Documents",
+    "french": "Documents"
+  },
+  {
+    "english": "Pictures",
+    "french": "Images"
+  },
+  {
+    "english": "Music",
+    "french": "Musique"
+  },
+  {
+    "english": "Videos",
+    "french": "Vidéos"
+  },
+  {
+    "english": "Recycle Bin",
+    "french": "Corbeille"
+  },
+  {
+    "english": "This PC",
+    "french": "Ce PC"
+  },
+  {
+    "english": "Network Drive ({}:)",
+    "french": "Lecteur réseau ({} :)"
+  },
+  {
+    "english": "Local Disk",
+    "french": "Disque local"
+  },
+  {
+    "english": "Map network drive…",
+    "french": "Connecter un lecteur réseau…"
+  }
+]

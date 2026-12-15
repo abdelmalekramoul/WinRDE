@@ -1,0 +1,42 @@
+[
+  {
+    "english": "The clipboard history is empty: copy some text",
+    "french": "L’historique du presse-papiers est vide : copiez du texte"
+  },
+  {
+    "english": "Clear all",
+    "french": "Tout effacer"
+  },
+  {
+    "english": "Keyboard settings",
+    "french": "Paramètres du clavier"
+  },
+  {
+    "english": "Input language",
+    "french": "Langue de saisie"
+  },
+  {
+    "english": "Win+Space — next one",
+    "french": "Win+Espace — suivante"
+  },
+  {
+    "english": "Icons on this monitor",
+    "french": "Icônes sur cet écran"
+  },
+  {
+    "english": "Click to show or hide",
+    "french": "Cliquez pour afficher ou masquer"
+  },
+  {
+    "english": "Snip saved: {name}\nand copied to the clipboard",
+    "french": "Capture enregistrée : {name}\\net copiée dans le presse-papiers"
+  },
+  {
+    "english": "Screenshot saved: {n}\nand copied to the clipboard",
+    "french": "Capture d’écran enregistrée : {n}\\net copiée dans le presse-papiers"
+  },
+  {
+    "english": "Could not take a screenshot",
+    "french": "Impossible de prendre une capture d’écran"
+  }
+]

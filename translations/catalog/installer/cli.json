@@ -1,0 +1,86 @@
+[
+  {
+    "english": "Language: {}",
+    "french": "Langue : {}"
+  },
+  {
+    "english": "usage: plugin-launcher list | install <plugin>...|all --yes | update <plugin>|all | uninstall <plugin> | rollback --yes | try [minutes] [--lang en|ru|ja|pt|zh|cs|fr]",
+    "french": "utilisation : plugin-launcher list | install <plugin>...|all --yes | update <plugin>|all | uninstall <plugin> | rollback --yes | try [minutes] [--lang en|ru|ja|pt|zh|cs|fr]"
+  },
+  {
+    "english": "stub",
+    "french": "non implémenté"
+  },
+  {
+    "english": "installed",
+    "french": "installé"
+  },
+  {
+    "english": "not installed",
+    "french": "non installé"
+  },
+  {
+    "english": "unknown plugin: {n}",
+    "french": "composant inconnu : {n}"
+  },
+  {
+    "english": "Nothing changed. Repeat with --yes to install.",
+    "french": "Aucune modification. Relancez avec --yes pour installer."
+  },
+  {
+    "english": "{} is already installed",
+    "french": "{} est déjà installé"
+  },
+  {
+    "english": "error: {0}: {1}",
+    "french": "erreur : {0} : {1}"
+  },
+  {
+    "english": "{n} is not installed (use install)",
+    "french": "{n} n’est pas installé (utilisez install)"
+  },
+  {
+    "english": "{n} is not installed",
+    "french": "{n} n’est pas installé"
+  },
+  {
+    "english": "Removes every installed plugin. Repeat with --yes.",
+    "french": "Supprime tous les composants installés. Relancez avec --yes."
+  },
+  {
+    "english": "error: {e}",
+    "french": "erreur : {e}"
+  },
+  {
+    "english": "autoupdate: ERROR {e}",
+    "french": "mise à jour automatique : ERREUR {e}"
+  },
+  {
+    "english": "{own}: updated {}",
+    "french": "{own} : {} mis à jour"
+  },
+  {
+    "english": "{}: older than the installed release, refused",
+    "french": "{} : version antérieure à celle installée, mise à jour refusée"
+  },
+  {
+    "english": "{}: up to date",
+    "french": "{} : à jour"
+  },
+  {
+    "english": "{name}: hash does not match the manifest",
+    "french": "{name} : le hachage ne correspond pas au manifeste"
+  },
+  {
+    "english": "{}: updated {}",
+    "french": "{} : {} mis à jour"
+  },
+  {
+    "english": "automatic updates were not enabled",
+    "french": "les mises à jour automatiques n’étaient pas activées"
+  },
+  {
+    "english": "no entry in Installed apps",
+    "french": "aucune entrée dans les applications installées"
+  }
+]

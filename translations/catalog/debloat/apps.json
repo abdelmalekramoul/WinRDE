@@ -1,0 +1,390 @@
+[
+  {
+    "english": "Connected User Experiences and Telemetry",
+    "french": "Expériences des utilisateurs connectés et télémétrie"
+  },
+  {
+    "english": "WAP push message routing (telemetry helper)",
+    "french": "Routage des messages Push WAP (auxiliaire de télémétrie)"
+  },
+  {
+    "english": "downloaded maps",
+    "french": "Cartes téléchargées"
+  },
+  {
+    "english": "retail demo mode",
+    "french": "Mode Démo du commerce"
+  },
+  {
+    "english": "Windows Error Reporting",
+    "french": "Rapport d’erreurs Windows"
+  },
+  {
+    "english": "Fax",
+    "french": "Télécopie"
+  },
+  {
+    "english": "Diagnostic Policy Service (troubleshooters)",
+    "french": "Service de stratégie de diagnostic (utilitaires de résolution des problèmes)"
+  },
+  {
+    "english": "diagnostic service host (needs DPS)",
+    "french": "Hôte du service de diagnostic (nécessite DPS)"
+  },
+  {
+    "english": "diagnostic system host (needs DPS)",
+    "french": "Hôte du système de diagnostic (nécessite DPS)"
+  },
+  {
+    "english": "Windows Health and Optimized Experiences",
+    "french": "Expériences Windows relatives à l’intégrité et à l’optimisation"
+  },
+  {
+    "english": "distributed link tracking",
+    "french": "Suivi des liens distribués"
+  },
+  {
+    "english": "Windows AI Fabric (Copilot+/Recall features)",
+    "french": "Infrastructure IA Windows (fonctionnalités Copilot+/Recall)"
+  },
+  {
+    "english": "telemetry to the minimum",
+    "french": "Télémétrie réduite au minimum"
+  },
+  {
+    "english": "no feedback pop-ups",
+    "french": "Aucune fenêtre contextuelle de commentaires"
+  },
+  {
+    "english": "Copilot off",
+    "french": "Copilot désactivé"
+  },
+  {
+    "english": "Recall: no snapshots of your screen",
+    "french": "Recall : aucune capture de votre écran"
+  },
+  {
+    "english": "no suggested/promoted apps",
+    "french": "Aucune application suggérée ou mise en avant"
+  },
+  {
+    "english": "no cloud-driven content",
+    "french": "Aucun contenu provenant du cloud"
+  },
+  {
+    "english": "no Windows tips and tricks",
+    "french": "Aucun conseil ni astuce Windows"
+  },
+  {
+    "english": "no advertising ID",
+    "french": "Aucun identifiant publicitaire"
+  },
+  {
+    "english": "no activity history (Timeline)",
+    "french": "Aucun historique des activités (Chronologie)"
+  },
+  {
+    "english": "activity history stays local",
+    "french": "L’historique des activités reste sur cet appareil"
+  },
+  {
+    "english": "Game Bar background capture off",
+    "french": "Capture en arrière-plan de la Game Bar désactivée"
+  },
+  {
+    "english": "Edge does not preload at sign-in",
+    "french": "Edge ne se précharge pas à la connexion"
+  },
+  {
+    "english": "Edge does not run after it is closed",
+    "french": "Edge ne s’exécute pas après sa fermeture"
+  },
+  {
+    "english": "no web results in search",
+    "french": "Aucun résultat Web dans la recherche"
+  },
+  {
+    "english": "no apps installed behind your back",
+    "french": "Aucune application installée à votre insu"
+  },
+  {
+    "english": "no pre-installed promoted apps",
+    "french": "Aucune application mise en avant préinstallée"
+  },
+  {
+    "english": "no OEM promoted apps",
+    "french": "Aucune application mise en avant par le fabricant"
+  },
+  {
+    "english": "no ads in Start",
+    "french": "Aucune publicité dans Démarrer"
+  },
+  {
+    "english": "no suggestions in Start",
+    "french": "Aucune suggestion dans Démarrer"
+  },
+  {
+    "english": "no tips and suggestions",
+    "french": "Aucun conseil ni suggestion"
+  },
+  {
+    "english": "no suggestions in Settings",
+    "french": "Aucune suggestion dans Paramètres"
+  },
+  {
+    "english": "no ads on the lock screen",
+    "french": "Aucune publicité sur l’écran de verrouillage"
+  },
+  {
+    "english": "Adobe Acrobat updater",
+    "french": "Programme de mise à jour d’Adobe Acrobat"
+  },
+  {
+    "english": "Adobe updater",
+    "french": "Programme de mise à jour d’Adobe"
+  },
+  {
+    "english": "Adobe Genuine Software check",
+    "french": "Vérification des logiciels Adobe authentiques"
+  },
+  {
+    "english": "Adobe Genuine Monitor",
+    "french": "Moniteur Adobe Genuine"
+  },
+  {
+    "english": "Mozilla maintenance (Firefox still updates itself while it runs)",
+    "french": "Maintenance Mozilla (Firefox continue de se mettre à jour pendant son exécution)"
+  },
+  {
+    "english": "Dropbox updater",
+    "french": "Programme de mise à jour de Dropbox"
+  },
+  {
+    "english": "CCleaner updater",
+    "french": "Programme de mise à jour de CCleaner"
+  },
+  {
+    "english": "no last-access time written on every read",
+    "french": "Aucune date de dernier accès écrite à chaque lecture"
+  },
+  {
+    "english": "no 8.3 short name created with every new file",
+    "french": "Aucun nom court 8.3 créé pour chaque nouveau fichier"
+  },
+  {
+    "english": "Store apps do not run in the background (closed apps send no notifications)",
+    "french": "Les applications du Store ne s’exécutent pas en arrière-plan (les applications fermées n’envoient aucune notification)"
+  },
+  {
+    "english": "updates are not shared with other PCs over your connection",
+    "french": "Les mises à jour ne sont pas partagées avec d’autres PC via votre connexion"
+  },
+  {
+    "english": "startup apps without the ~10 s delay after sign-in",
+    "french": "Applications au démarrage sans le délai d’environ 10 s après la connexion"
+  },
+  {
+    "english": "virtualization-based security off",
+    "french": "Sécurité basée sur la virtualisation désactivée"
+  },
+  {
+    "english": "memory integrity (HVCI) off",
+    "french": "Intégrité de la mémoire (HVCI) désactivée"
+  },
+  {
+    "english": "Microsoft Defender is not active here (another antivirus?): nothing to exclude",
+    "french": "Microsoft Defender n’est pas actif ici (un autre antivirus ?) : rien à exclure"
+  },
+  {
+    "english": "Dry run: nothing is changed. Add --apply (admin) to do it, --undo to revert.\n",
+    "french": "Simulation : aucune modification. Ajoutez --apply (administrateur) pour appliquer, --undo pour annuler.\n"
+  },
+  {
+    "english": "  service {0:<18} not present",
+    "french": "  service {0 :<18} absent"
+  },
+  {
+    "english": "  service {0:<18} already disabled",
+    "french": "  service {0 :<18} déjà désactivé"
+  },
+  {
+    "english": "  service {0:<18} {1} -> disabled   ({2})",
+    "french": "  service {0 :<18} {1} -> désactivé   ({2})"
+  },
+  {
+    "english": "already set",
+    "french": "déjà configuré"
+  },
+  {
+    "english": "{d} -> {data}",
+    "french": "{d} -> {data}"
+  },
+  {
+    "english": "(none) -> {data}",
+    "french": "(aucun) -> {data}"
+  },
+  {
+    "english": "not a DWORD, left alone",
+    "french": "n’est pas un DWORD, laissé inchangé"
+  },
+  {
+    "english": "  policy  {0:<34} {1}   ({2})",
+    "french": "  stratégie  {0 :<34} {1}   ({2})"
+  },
+  {
+    "english": "  task    {0}   -> disabled",
+    "french": "  tâche    {0}   -> désactivée"
+  },
+  {
+    "english": "weekly winget upgrade --all",
+    "french": "mise à jour hebdomadaire avec winget upgrade --all"
+  },
+  {
+    "english": "skipped: winget is not installed",
+    "french": "ignoré : winget n’est pas installé"
+  },
+  {
+    "english": "  task    {0}   {1}",
+    "french": "  tâche    {0}   {1}"
+  },
+  {
+    "english": "  exclude {0}",
+    "french": "  exclusion {0}"
+  },
+  {
+    "english": "  exclude process {0}",
+    "french": "  exclusion du processus {0}"
+  },
+  {
+    "english": "  hosts   {0} ad/tracker domains -> 0.0.0.0",
+    "french": "  hosts   {0} domaines publicitaires/de suivi -> 0.0.0.0"
+  },
+  {
+    "english": "done  ",
+    "french": "terminé  "
+  },
+  {
+    "english": "FAILED",
+    "french": "ÉCHEC"
+  },
+  {
+    "english": "skip   {0}: not present",
+    "french": "ignoré   {0} : absent"
+  },
+  {
+    "english": "skip   {0}: already disabled",
+    "french": "ignoré   {0} : déjà désactivé"
+  },
+  {
+    "english": "{0}  {1}: {2} -> disabled",
+    "french": "{0}  {1} : {2} -> désactivé"
+  },
+  {
+    "english": "skip   {value}: already {data}",
+    "french": "ignoré   {value} : déjà {data}"
+  },
+  {
+    "english": "skip   {value}: not a DWORD, left alone",
+    "french": "ignoré   {value} : n’est pas un DWORD, laissé inchangé"
+  },
+  {
+    "english": "{0}  {value} = {data}",
+    "french": "{0}  {value} = {data}"
+  },
+  {
+    "english": "skip   {t}: already disabled",
+    "french": "ignoré   {t} : déjà désactivée"
+  },
+  {
+    "english": "{0}  {t}: disabled",
+    "french": "{0}  {t} : désactivée"
+  },
+  {
+    "english": "skip   {WINGET_TASK}: winget is not installed (App Installer from the Store)",
+    "french": "ignoré   {WINGET_TASK} : winget n’est pas installé (Installeur d’applications du Store)"
+  },
+  {
+    "english": "skip   {WINGET_TASK}: already there",
+    "french": "ignoré   {WINGET_TASK} : déjà présent"
+  },
+  {
+    "english": "{0}  {WINGET_TASK}: weekly winget upgrade --all (Sunday 12:00, or at the next start)",
+    "french": "{0}  {WINGET_TASK} : mise à jour hebdomadaire avec winget upgrade --all (dimanche à 12 :00, ou au prochain démarrage)"
+  },
+  {
+    "english": "skip   nothing new to exclude",
+    "french": "ignoré   rien de nouveau à exclure"
+  },
+  {
+    "english": "{0}  exclude {1}",
+    "french": "{0}  exclusion {1}"
+  },
+  {
+    "english": "skip   hosts: the block is already there",
+    "french": "ignoré   hosts : le blocage est déjà en place"
+  },
+  {
+    "english": "{0}  hosts: {1} domains blocked",
+    "french": "{0}  hosts : {1} domaines bloqués"
+  },
+  {
+    "english": "cannot create {}: {e} (run as admin)",
+    "french": "impossible de créer {} : {e} (exécutez en tant qu’administrateur)"
+  },
+  {
+    "english": "{}: {e}",
+    "french": "{} : {e}"
+  },
+  {
+    "english": "\nUndo information saved to {}. Some changes need a reboot or sign-out.",
+    "french": "\nInformations d’annulation enregistrées dans {}. Certaines modifications nécessitent un redémarrage ou une déconnexion."
+  },
+  {
+    "english": "{failed} change(s) failed (run as administrator)",
+    "french": "{failed} modification(s) échouée(s) (exécutez en tant qu’administrateur)"
+  },
+  {
+    "english": "restored",
+    "french": "restauré"
+  },
+  {
+    "english": "FAILED  ",
+    "french": "ÉCHEC  "
+  },
+  {
+    "english": "nothing to undo (no undo file)",
+    "french": "rien à annuler (aucun fichier d’annulation)"
+  },
+  {
+    "english": "Could not read undo file {}: {error}",
+    "french": "Impossible de lire le fichier d’annulation {} : {error}"
+  },
+  {
+    "english": "Invalid line {line} in undo file {}; the file was kept",
+    "french": "Ligne {line} invalide dans le fichier d’annulation {} ; le fichier a été conservé"
+  },
+  {
+    "english": "{0}  {1}",
+    "french": "{0}  {1}"
+  },
+  {
+    "english": "{failed} item(s) not restored; the undo file is kept at {}",
+    "french": "{failed} élément(s) non restauré(s) ; le fichier d’annulation est conservé dans {}"
+  },
+  {
+    "english": "\nRestored (services start again after a reboot or by hand).",
+    "french": "\nRestauré (les services redémarreront après un redémarrage ou manuellement)."
+  },
+  {
+    "english": "unknown group '{g}' (updaters, defender, ntfs, dns, background, vbs)",
+    "french": "groupe inconnu '{g}' (updaters, defender, ntfs, dns, background, vbs)"
+  },
+  {
+    "english": "on",
+    "french": "activé"
+  },
+  {
+    "english": "off",
+    "french": "désactivé"
+  }
+]

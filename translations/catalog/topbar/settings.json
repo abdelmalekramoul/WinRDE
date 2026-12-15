@@ -1,0 +1,410 @@
+[
+  {
+    "english": "Bar settings",
+    "french": "Paramètres de la barre"
+  },
+  {
+    "english": "Theme and colors",
+    "french": "Thème et couleurs"
+  },
+  {
+    "english": "A ready-made look for the bar and windows, and your colors on top",
+    "french": "Une apparence prête à l’emploi pour la barre et les fenêtres, personnalisée avec vos couleurs"
+  },
+  {
+    "english": "Saved looks",
+    "french": "Apparences enregistrées"
+  },
+  {
+    "english": "Your own looks for any mood",
+    "french": "Vos apparences, selon vos envies"
+  },
+  {
+    "english": "Position and size",
+    "french": "Position et taille"
+  },
+  {
+    "english": "Which edge of the screen, and how big",
+    "french": "Bord de l’écran et dimensions"
+  },
+  {
+    "english": "Buttons on the bar",
+    "french": "Boutons de la barre"
+  },
+  {
+    "english": "Where they sit and which are shown",
+    "french": "Leur position et ceux qui sont affichés"
+  },
+  {
+    "english": "Windows and notifications",
+    "french": "Fenêtres et notifications"
+  },
+  {
+    "english": "How windows, monitors and notifications behave",
+    "french": "Comportement des fenêtres, des écrans et des notifications"
+  },
+  {
+    "english": "Language",
+    "french": "Langue"
+  },
+  {
+    "english": "The language of every WinRust program",
+    "french": "Langue de tous les programmes WinRust"
+  },
+  {
+    "english": "Reset",
+    "french": "Réinitialiser"
+  },
+  {
+    "english": "Theme, colors, bar. Saved looks stay",
+    "french": "Thème, couleurs et barre. Les apparences enregistrées sont conservées"
+  },
+  {
+    "english": "Normal",
+    "french": "Normal"
+  },
+  {
+    "english": "Terminal",
+    "french": "Terminal"
+  },
+  {
+    "english": "Floating dock",
+    "french": "Dock flottant"
+  },
+  {
+    "english": "Tiling",
+    "french": "Mosaïque"
+  },
+  {
+    "english": "White road",
+    "french": "Route blanche"
+  },
+  {
+    "english": "Ruby",
+    "french": "Rubis"
+  },
+  {
+    "english": "Bottom",
+    "french": "Bas"
+  },
+  {
+    "english": "Top",
+    "french": "Haut"
+  },
+  {
+    "english": "Left",
+    "french": "Gauche"
+  },
+  {
+    "english": "Right",
+    "french": "Droite"
+  },
+  {
+    "english": "Small",
+    "french": "Petit"
+  },
+  {
+    "english": "Large",
+    "french": "Grand"
+  },
+  {
+    "english": "Theme",
+    "french": "Thème"
+  },
+  {
+    "english": "Colors on top of the theme",
+    "french": "Couleurs personnalisées par-dessus le thème"
+  },
+  {
+    "english": "Background",
+    "french": "Arrière-plan"
+  },
+  {
+    "english": "Lines and borders",
+    "french": "Lignes et bordures"
+  },
+  {
+    "english": "Hover",
+    "french": "Survol"
+  },
+  {
+    "english": "Pressed and selected",
+    "french": "Enfoncé et sélectionné"
+  },
+  {
+    "english": "Accent",
+    "french": "Accentuation"
+  },
+  {
+    "english": "Text",
+    "french": "Texte"
+  },
+  {
+    "english": "Secondary text",
+    "french": "Texte secondaire"
+  },
+  {
+    "english": "custom",
+    "french": "personnalisé"
+  },
+  {
+    "english": "Back to the theme's colors",
+    "french": "Rétablir les couleurs du thème"
+  },
+  {
+    "english": "Transparency",
+    "french": "Transparence"
+  },
+  {
+    "english": "Bar opacity",
+    "french": "Opacité de la barre"
+  },
+  {
+    "english": "None yet: set up a look and save it",
+    "french": "Aucune pour le moment : configurez une apparence et enregistrez-la"
+  },
+  {
+    "english": "My looks",
+    "french": "Mes apparences"
+  },
+  {
+    "english": "Save what is on screen now",
+    "french": "Enregistrer l’apparence actuelle"
+  },
+  {
+    "english": "Template {}",
+    "french": "Modèle {}"
+  },
+  {
+    "english": "Delete a template",
+    "french": "Supprimer un modèle"
+  },
+  {
+    "english": "{} s",
+    "french": "{} s"
+  },
+  {
+    "english": "Position",
+    "french": "Position"
+  },
+  {
+    "english": "Where the bar is",
+    "french": "Position de la barre"
+  },
+  {
+    "english": "Hide the bar until needed",
+    "french": "Masquer la barre jusqu’à ce qu’elle soit nécessaire"
+  },
+  {
+    "english": "When hiding is on, hide after",
+    "french": "Délai avant masquage automatique"
+  },
+  {
+    "english": "Size",
+    "french": "Taille"
+  },
+  {
+    "english": "Bar",
+    "french": "Barre"
+  },
+  {
+    "english": "Length fits the contents",
+    "french": "Longueur selon le contenu"
+  },
+  {
+    "english": "Icons",
+    "french": "Icônes"
+  },
+  {
+    "english": "Floating bar",
+    "french": "Barre flottante"
+  },
+  {
+    "english": "Centered, like Windows 11",
+    "french": "Centré, comme dans Windows 11"
+  },
+  {
+    "english": "On the left, like Windows 10",
+    "french": "À gauche, comme dans Windows 10"
+  },
+  {
+    "english": "With the app buttons",
+    "french": "Avec les boutons des applications"
+  },
+  {
+    "english": "On its own, in the corner",
+    "french": "À part, dans le coin"
+  },
+  {
+    "english": "Where they sit",
+    "french": "Leur position"
+  },
+  {
+    "english": "App buttons",
+    "french": "Boutons des applications"
+  },
+  {
+    "english": "Start button",
+    "french": "Bouton Démarrer"
+  },
+  {
+    "english": "Start before Search and Task View",
+    "french": "Démarrer avant Recherche et Affichage des tâches"
+  },
+  {
+    "english": "Never combine taskbar buttons (show labels)",
+    "french": "Ne pas combiner les boutons de la barre des tâches (afficher les libellés)"
+  },
+  {
+    "english": "Which are shown",
+    "french": "Éléments affichés"
+  },
+  {
+    "english": "Search",
+    "french": "Recherche"
+  },
+  {
+    "english": "Wide search field",
+    "french": "Champ de recherche large"
+  },
+  {
+    "english": "Task View",
+    "french": "Affichage des tâches"
+  },
+  {
+    "english": "Restart and shut down buttons",
+    "french": "Boutons Redémarrer et Arrêter"
+  },
+  {
+    "english": "Pinned apps in Start",
+    "french": "Applications épinglées dans Démarrer"
+  },
+  {
+    "english": "Mod store banner in Start",
+    "french": "Bannière de la boutique de mods dans Démarrer"
+  },
+  {
+    "english": "Touch keyboard",
+    "french": "Clavier tactile"
+  },
+  {
+    "english": "Settings gear",
+    "french": "Engrenage des paramètres"
+  },
+  {
+    "english": "also on right-click on the bar",
+    "french": "également par clic droit sur la barre"
+  },
+  {
+    "english": "Widgets",
+    "french": "Widgets"
+  },
+  {
+    "english": "Processor load",
+    "french": "Charge du processeur"
+  },
+  {
+    "english": "Memory in use",
+    "french": "Mémoire utilisée"
+  },
+  {
+    "english": "Start layout",
+    "french": "Disposition de Démarrer"
+  },
+  {
+    "english": "Start tile size",
+    "french": "Taille des vignettes de Démarrer"
+  },
+  {
+    "english": "Small tiles",
+    "french": "Petites vignettes"
+  },
+  {
+    "english": "Medium tiles",
+    "french": "Vignettes moyennes"
+  },
+  {
+    "english": "Large tiles",
+    "french": "Grandes vignettes"
+  },
+  {
+    "english": "A/B panel layout",
+    "french": "Disposition A/B du panneau"
+  },
+  {
+    "english": "A — compact",
+    "french": "A — compact"
+  },
+  {
+    "english": "B — wide",
+    "french": "B — large"
+  },
+  {
+    "english": "Windows",
+    "french": "Fenêtres"
+  },
+  {
+    "english": "Snap to screen edges and to each other",
+    "french": "Ancrer aux bords de l’écran et entre elles"
+  },
+  {
+    "english": "Tile the open windows",
+    "french": "Disposer les fenêtres ouvertes en mosaïque"
+  },
+  {
+    "english": "Several monitors",
+    "french": "Plusieurs écrans"
+  },
+  {
+    "english": "A bar on every monitor",
+    "french": "Une barre sur chaque écran"
+  },
+  {
+    "english": "Each bar shows only its monitor's windows",
+    "french": "Chaque barre affiche uniquement les fenêtres de son écran"
+  },
+  {
+    "english": "Alt+Tab shows only the windows of its monitor",
+    "french": "Alt+Tab affiche uniquement les fenêtres de l’écran concerné"
+  },
+  {
+    "english": "Clicking a button with several windows shows previews",
+    "french": "Cliquer sur un bouton associé à plusieurs fenêtres affiche leurs aperçus"
+  },
+  {
+    "english": "PrtSc captures a region",
+    "french": "PrtSc capture une zone"
+  },
+  {
+    "english": "End process in the app menu",
+    "french": "Terminer le processus dans le menu de l’application"
+  },
+  {
+    "english": "Large Alt+Tab cards",
+    "french": "Grandes vignettes Alt+Tab"
+  },
+  {
+    "english": "Alt+Tab: hovering picks a window",
+    "french": "Alt+Tab : survolez pour sélectionner une fenêtre"
+  },
+  {
+    "english": "Notifications",
+    "french": "Notifications"
+  },
+  {
+    "english": "Pop up by the clock (without Explorer)",
+    "french": "Afficher près de l’horloge (sans l’Explorateur)"
+  },
+  {
+    "english": "Defaults",
+    "french": "Valeurs par défaut"
+  },
+  {
+    "english": "Reset everything to defaults",
+    "french": "Tout réinitialiser aux valeurs par défaut"
+  },
+  {
+    "english": "Click again to confirm",
+    "french": "Cliquez à nouveau pour confirmer"
+  }
+]

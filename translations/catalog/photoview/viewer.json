@@ -1,0 +1,14 @@
+[
+  {
+    "english": "Photo viewer",
+    "french": "Visionneuse de photos"
+  },
+  {
+    "english": "Open a picture with this program, or drop one here",
+    "french": "Ouvrez une image avec ce programme ou déposez-la ici"
+  },
+  {
+    "english": "Cannot open this picture: {}",
+    "french": "Impossible d’ouvrir cette image : {}"
+  }
+]
