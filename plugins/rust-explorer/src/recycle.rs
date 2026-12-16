@@ -650,6 +650,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
 
 #[cfg(test)]
 mod tests {
+    use std::os::windows::process::CommandExt; // creation_flags: the test exe has no console, so a console child would open a window
+
     fn v2(path: &str) -> Vec<u8> {
         let p: Vec<u16> = path.encode_utf16().chain([0]).collect();
         let mut b = [2u64, 1234, 99].iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
@@ -665,7 +667,7 @@ mod tests {
         std::fs::create_dir_all(d.join("item")).unwrap();
         std::fs::create_dir_all(d.join("target")).unwrap();
         std::fs::write(d.join("target/keep.txt"), "x").unwrap();
-        let ok = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(d.join("item").join("link")).arg(d.join("target")).output().unwrap().status.success();
+        let ok = std::process::Command::new("cmd").creation_flags(0x0800_0000).args(["/c", "mklink", "/J"]).arg(d.join("item").join("link")).arg(d.join("target")).output().unwrap().status.success();
         assert!(ok, "mklink /J");
         super::remove_all(&d.join("item")).unwrap();
         assert!(!d.join("item").exists());

@@ -399,6 +399,7 @@ fn extract_with(archive: &Path, out: &Path, p: &Progress) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::windows::process::CommandExt; // creation_flags: the test exe has no console, so a console child would open a window
 
     fn tmp(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("rx-jobs-{tag}-{}", std::process::id()));
@@ -467,7 +468,7 @@ mod tests {
         tree(&d);
         fs::create_dir_all(d.join("dst")).unwrap();
         fs::create_dir_all(d.join("elsewhere")).unwrap();
-        let ok = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(d.join("src").join("a").join("link")).arg(d.join("elsewhere")).output().unwrap().status.success();
+        let ok = std::process::Command::new("cmd").creation_flags(0x0800_0000).args(["/c", "mklink", "/J"]).arg(d.join("src").join("a").join("link")).arg(d.join("elsewhere")).output().unwrap().status.success();
         assert!(ok, "mklink /J");
         assert!(copy_now(&[d.join("src")], &d.join("dst"), true, &Progress::new(String::new())).is_err());
         assert!(d.join("src/one.txt").is_file() && d.join("dst/src/one.txt").is_file());
@@ -502,7 +503,7 @@ mod tests {
         a.by_name("src/a/two.bin").unwrap().read_to_end(&mut two).unwrap(); // the crate checks the CRC itself
         assert_eq!(two, vec![7u8; 300_000]);
         assert!(a.by_name("src/a/b/").is_ok() && a.by_name("src/one.txt").is_ok());
-        let t = std::process::Command::new("tar").arg("-xf").arg(&z).arg("-C").arg(&d).current_dir(&d).status();
+        let t = std::process::Command::new("tar").creation_flags(0x0800_0000).arg("-xf").arg(&z).arg("-C").arg(&d).current_dir(&d).status();
         if let Ok(t) = t {
             assert!(t.success(), "tar could not read our zip");
             assert_eq!(fs::read(d.join("src/a/two.bin")).unwrap().len(), 300_000);
@@ -562,10 +563,10 @@ mod tests {
             fs::create_dir_all(o).unwrap();
         }
         let t = Instant::now();
-        assert!(std::process::Command::new("tar").arg("-xf").arg(&z).arg("-C").arg(&a).status().unwrap().success());
+        assert!(std::process::Command::new("tar").creation_flags(0x0800_0000).arg("-xf").arg(&z).arg("-C").arg(&a).status().unwrap().success());
         println!("LIVE tar unpacked in {:?}", t.elapsed());
         let t = Instant::now();
-        let ps = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &format!("Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force", z.display(), b.display())]).status().unwrap();
+        let ps = std::process::Command::new("powershell").creation_flags(0x0800_0000).args(["-NoProfile", "-Command", &format!("Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force", z.display(), b.display())]).status().unwrap();
         println!("LIVE Expand-Archive {} in {:?}", ps.success(), t.elapsed());
         assert!(ps.success());
         let t = Instant::now();
