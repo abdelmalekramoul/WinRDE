@@ -33,7 +33,7 @@ pub(super) const GROUP_COLS: usize = 4;
 pub(super) const GROUP_CARD_W: i32 = 400;
 pub(super) const GROUP_TITLE_H: i32 = 48;
 pub(super) const GROUP_ANIM_MS: f32 = 140.0;
-pub(super) const TILE_GLIDE_MS: f32 = 200.0;
+pub(super) const TILE_GLIDE_MS: f32 = 220.0;
 
 pub(super) fn ease_out_cubic(t: f32) -> f32 {
     let u = 1.0 - t.clamp(0.0, 1.0);
@@ -831,7 +831,7 @@ fn tile_glide_current(key: &str, now: std::time::Instant) -> (f32, f32) {
         if elapsed >= TILE_GLIDE_MS {
             return (0.0, 0.0);
         }
-        let rem = 1.0 - ease_out_cubic(elapsed / TILE_GLIDE_MS);
+        let rem = 1.0 - ease(elapsed / TILE_GLIDE_MS);
         (dx * rem, dy * rem)
     })
 }
@@ -844,7 +844,7 @@ pub(super) fn tile_glide_offset(key: &str, now: std::time::Instant) -> (i32, i32
             m.remove(key);
             return ((0, 0), false);
         }
-        let rem = 1.0 - ease_out_cubic(elapsed / TILE_GLIDE_MS);
+        let rem = 1.0 - ease(elapsed / TILE_GLIDE_MS);
         (((dx * rem).round() as i32, (dy * rem).round() as i32), true)
     });
     if active {
@@ -1011,9 +1011,27 @@ pub(super) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
         return;
     }
 
+    let now = std::time::Instant::now();
     match d.src {
         PinDragSrc::Top(from) => {
             let mut layout = PIN_LAYOUT.lock().unwrap();
+            let sy = SCROLL_Y.get();
+            let cw = (w - 24) / GRID_COLS as i32;
+            let slot_rect = |idx: usize| -> RECT {
+                let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
+                start_node_rect(12 + c * cw, START_HEADER_H + row * PIN_H, 12 + (c + 1) * cw, START_HEADER_H + (row + 1) * PIN_H, sy)
+            };
+            let old_pos: Vec<(String, f32, f32)> = layout.items.iter().enumerate().map(|(i, item)| {
+                let key = pin_item_glide_key(item);
+                let rc = slot_rect(i);
+                if i == from {
+                    // Align released tile center with floating ghost center so there is zero pop on drop.
+                    (key, (x - (rc.right - rc.left) / 2) as f32, (y - sc(PIN_H) / 2) as f32)
+                } else {
+                    let (gx, gy) = tile_glide_current(&key, now);
+                    (key, rc.left as f32 + gx, rc.top as f32 + gy)
+                }
+            }).collect();
             let hit_slot = top_drop_hit(&layout, w, from, (x, y)).map(|(_, action, _)| action);
             let changed = match hit_slot {
                 Some(crate::start_pins::DropAction::StackOn(target)) => {
@@ -1021,7 +1039,6 @@ pub(super) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
                 }
                 Some(crate::start_pins::DropAction::Reorder(target)) => layout.reorder_top(from, target),
                 None if y >= sc(list_y()) && y < sc(start_vp_bottom()) && !layout.items.is_empty() => {
-                    let sy = SCROLL_Y.get();
                     let pin_top = sc(list_y() + START_HEADER_H - sy);
                     let pin_bot = sc(list_y() + START_HEADER_H + layout.items.len().div_ceil(GRID_COLS) as i32 * PIN_H - sy);
                     if y >= pin_top && y < pin_bot {
@@ -1033,6 +1050,21 @@ pub(super) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
                 }
                 None => false,
             };
+            let old_map: HashMap<&str, (f32, f32)> = old_pos.iter().map(|(k, ox, oy)| (k.as_str(), (*ox, *oy))).collect();
+            TILE_GLIDE.with_borrow_mut(|m| {
+                for (i, item) in layout.items.iter().enumerate() {
+                    let key = pin_item_glide_key(item);
+                    if let Some(&(ox, oy)) = old_map.get(key.as_str()) {
+                        let rc = slot_rect(i);
+                        let (dx, dy) = (ox - rc.left as f32, oy - rc.top as f32);
+                        if dx.abs() > 0.5 || dy.abs() > 0.5 {
+                            m.insert(key, (dx, dy, now));
+                        } else {
+                            m.remove(&key);
+                        }
+                    }
+                }
+            });
             if changed || d.dirty {
                 save_pins(&layout);
             }
@@ -1057,7 +1089,38 @@ pub(super) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
                 }
                 let to = to.unwrap_or(member_count - 1);
                 let mut layout = PIN_LAYOUT.lock().unwrap();
-                if layout.reorder_in_group(group, member, to) || d.dirty {
+                let old_pos: Vec<(String, f32, f32)> = match layout.items.get(group) {
+                    Some(crate::start_pins::StartItem::Group { apps, .. }) => apps.iter().enumerate().map(|(j, path)| {
+                        let key = group_member_glide_key(path);
+                        let mrc = group_member_rect(card, j);
+                        if j == member {
+                            (key, (x - (mrc.right - mrc.left) / 2) as f32, (y - sc(PIN_H) / 2) as f32)
+                        } else {
+                            let (gx, gy) = tile_glide_current(&key, now);
+                            (key, mrc.left as f32 + gx, mrc.top as f32 + gy)
+                        }
+                    }).collect(),
+                    _ => Vec::new(),
+                };
+                let changed = layout.reorder_in_group(group, member, to);
+                let old_map: HashMap<&str, (f32, f32)> = old_pos.iter().map(|(k, ox, oy)| (k.as_str(), (*ox, *oy))).collect();
+                if let Some(crate::start_pins::StartItem::Group { apps, .. }) = layout.items.get(group) {
+                    TILE_GLIDE.with_borrow_mut(|m| {
+                        for (j, path) in apps.iter().enumerate() {
+                            let key = group_member_glide_key(path);
+                            if let Some(&(ox, oy)) = old_map.get(key.as_str()) {
+                                let mrc = group_member_rect(card, j);
+                                let (dx, dy) = (ox - mrc.left as f32, oy - mrc.top as f32);
+                                if dx.abs() > 0.5 || dy.abs() > 0.5 {
+                                    m.insert(key, (dx, dy, now));
+                                } else {
+                                    m.remove(&key);
+                                }
+                            }
+                        }
+                    });
+                }
+                if changed || d.dirty {
                     save_pins(&layout);
                 }
             } else {
