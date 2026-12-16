@@ -28,6 +28,7 @@ enum Act {
     WifiMore,
     Net(usize),
     NetOff, // the connected network's Disconnect button (shown on hover)
+    Portal, // the captive portal's login link, inside the connected network's card
     Ctx(u8), // an item of the Wi-Fi panel's right-click menu
     Settings(&'static str),
     Menu(u8),
@@ -1160,8 +1161,9 @@ fn wifi_rows() -> (Vec<(i32, i32)>, Option<i32>, i32) {
         let (mut y, mut rows, mut label) = (64, vec![], None);
         for net in n.iter() {
             if net.connected {
-                rows.push((y, y + 60));
-                y += 74;
+                let extra = if crate::portal::current().is_some() { 24 } else { 0 }; // room for the login line
+                rows.push((y, y + 60 + extra));
+                y += 74 + extra;
             } else {
                 if label.is_none() {
                     label = Some(y);
@@ -1404,6 +1406,9 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
             if let Some(i) = NETS.with_borrow(|n| n.iter().position(|n| n.connected)) {
                 let (t, b) = rows[i];
                 v.push((r(w - 12 - 108, t + 14, w - 24, b - 14), Act::NetOff));
+                if crate::portal::current().is_some() {
+                    v.push((r(12, t + 60, w - 120, b), Act::Portal));
+                }
             }
             v.push((r(w - 58, 18, w - 16, 42), Act::WifiSwitch));
             if NETS.with_borrow(|n| !n.is_empty()) || WIFI.get() >= 0 {
@@ -2064,6 +2069,15 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             open(&wide(u));
             close();
         }
+        Act::Portal => {
+            if let Some(u) = crate::portal::current() {
+                // directly through the shell: the browser is the registered handler of http/https (explorer.exe would
+                // not know the URL). The column is the browser's own window, so AllowSetForegroundWindow above covers it.
+                use windows_sys::Win32::UI::Shell::ShellExecuteW;
+                ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&u).as_ptr(), null(), null(), SW_SHOWNORMAL);
+                close();
+            }
+        }
         Act::Keyboard => touch_keyboard(), // the panel stays open: the keys go to its search field
         Act::Store => {
             if open_store() {
@@ -2540,6 +2554,8 @@ unsafe fn paint(hw: HWND, k: Kind) {
         Kind::Wifi => {
             let on = NETS.with_borrow(|n| !n.is_empty()) || WIFI.get() >= 0;
             let state = net();
+            // connected without internet: look for a captive portal's login page (matters on campus / hotel Wi-Fi)
+            let portal = crate::portal::update(matches!(state, Link::NoInternet(_)));
             // header: the title, and a status line only when it says something the list does not
             let note = NOTE.with_borrow(|n| n.clone());
             let sub = if !note.is_empty() {
@@ -2685,6 +2701,22 @@ unsafe fn paint(hw: HWND, k: Kind) {
                             text(dc, &n.ssid, RECT { left: rc.left + sc(48), top: cy - sc(19), right, bottom: cy + sc(1) }, ink(pal().text), DT_LEFT);
                             SelectObject(dc, f_small);
                             text(dc, &sub, RECT { left: rc.left + sc(48), top: cy, right, bottom: cy + sc(18) }, ink(sub_c), DT_LEFT);
+                        }
+                        if n.connected && portal.is_some() {
+                            // captive portal: the login link sits inside the connected network's card, under its status
+                            SelectObject(dc, f_semi);
+                            let link = t!("Требуется вход · нажмите, чтобы войти", "Sign in required · click to sign in", ja: "サインインが必要です · クリックしてサインイン", pt: "É necessário entrar · clique para entrar", zh: "需要登录 · 点击登录", es: "Es necesario iniciar sesión · haga clic para iniciar sesión", de: "Anmeldung erforderlich · zum Anmelden klicken", fr: "Connexion requise · cliquez pour vous connecter", tr: "Oturum açmanız gerekiyor · oturum açmak için tıklayın", tw: "需要登入 · 點擊登入");
+                            let hovered = hot(Act::Portal);
+                            text(dc, link, RECT { left: rc.left + sc(48), top: cy + sc(18), right: rc.right - sc(120), bottom: rc.bottom - sc(6) }, ink(if hovered { pal().text } else { pal().accent }), DT_LEFT);
+                            if hovered {
+                                // underline the link under the pointer
+                                let mut tr = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                                let wd = wide(link);
+                                DrawTextW(dc, wd.as_ptr(), -1, &mut tr, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+                                let tw = (tr.right - tr.left).min(rc.right - sc(120) - rc.left - sc(48));
+                                let ty = rc.bottom - sc(8);
+                                fill(dc, RECT { left: rc.left + sc(48), top: ty, right: rc.left + sc(48) + tw, bottom: ty + sc(1) }, pal().accent, 0);
+                            }
                         }
                         if busy {
                             // an indeterminate bar sliding along the row's bottom edge

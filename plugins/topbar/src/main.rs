@@ -26,6 +26,7 @@ mod fly;
 mod file_manager;
 mod quick;
 mod tray;
+mod portal; // captive portal login page for the Wi-Fi panel
 mod status;
 mod run;
 mod shot;
