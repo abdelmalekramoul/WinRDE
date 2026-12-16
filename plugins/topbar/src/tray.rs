@@ -65,7 +65,13 @@ pub(crate) unsafe fn tray_msg(d: &[u8]) -> bool {
     let guid: [u8; 16] = if flags & 0x20 != 0 { d[944..960].try_into().unwrap() } else { [0; 16] };
     let mut changed = false;
     TAPPS.with_borrow_mut(|t| {
-        let pos = t.iter().position(|x| x.hwnd == h && x.uid == uid && x.guid == guid);
+        // A GUID icon is identified by its GUID alone: H.NotifyIcon (Wave Link) sends modify, set version and delete
+        // with hWnd = 0 and uID = 0. Without a GUID, window and id identify the icon.
+        let pos = if guid != [0; 16] {
+            t.iter().position(|x| x.guid == guid)
+        } else {
+            t.iter().position(|x| x.hwnd == h && x.uid == uid && x.guid == guid)
+        };
         match (op, pos) {
             (2, Some(i)) => {
                 DestroyIcon(t.remove(i).icon);
@@ -88,6 +94,10 @@ pub(crate) unsafe fn tray_msg(d: &[u8]) -> bool {
                     }
                 };
                 let x = &mut t[i];
+                if op == 0 && !h.is_null() {
+                    x.hwnd = h;
+                    x.uid = uid;
+                }
                 if flags & 1 != 0 {
                     x.cb = u(24);
                 }
@@ -511,6 +521,43 @@ mod tests {
             assert!(tray_msg(&message(2, 0, 0)), "removing an icon must reach the bar at once");
             assert!(TAPPS.with_borrow(|t| t.is_empty()));
             assert!(!tray_msg(&message(1, 2, icon)), "modify of an icon we never saw");
+            TAPPS.set(Vec::new());
+        }
+    }
+
+    #[test]
+    fn a_guid_icon_is_found_by_its_guid_alone() {
+        unsafe {
+            let guid = [7u8; 16];
+            let mut d = vec![0u8; TRAY_DATA];
+            d[944..960].copy_from_slice(&guid);
+            let message = |op: u8, flags: u8| {
+                let mut m = d.clone();
+                m[4] = op;
+                m[20] = flags;
+                m
+            };
+            // NIM_ADD with NIF_GUID | NIF_STATE, hidden: hWnd and uID are stored
+            let mut add = message(0, 0x20 | 0x08);
+            add[12..16].copy_from_slice(&0x1234u32.to_le_bytes());
+            add[288..292].copy_from_slice(&1u32.to_le_bytes()); // NIS_HIDDEN
+            add[292..296].copy_from_slice(&1u32.to_le_bytes()); // mask
+            assert!(tray_msg(&add));
+            assert!(TAPPS.with_borrow(|t| t.len() == 1 && t[0].hidden && t[0].hwnd == 0x1234 as HWND));
+            // NIM_MODIFY with only the GUID (hWnd = 0, uID = 0) makes the icon visible
+            let mut show = message(1, 0x20 | 0x08);
+            show[288..292].copy_from_slice(&0u32.to_le_bytes()); // NIS_VISIBLE
+            show[292..296].copy_from_slice(&1u32.to_le_bytes()); // mask
+            assert!(tray_msg(&show), "showing a GUID icon must reach the bar at once");
+            assert!(!TAPPS.with_borrow(|t| t[0].hidden));
+            // NIM_SETVERSION with only the GUID
+            let mut ver = message(4, 0x20);
+            ver[808..812].copy_from_slice(&4u32.to_le_bytes());
+            assert!(!tray_msg(&ver));
+            assert_eq!(TAPPS.with_borrow(|t| t[0].ver), 4);
+            // NIM_DELETE with only the GUID
+            assert!(tray_msg(&message(2, 0x20)));
+            assert!(TAPPS.with_borrow(|t| t.is_empty()));
             TAPPS.set(Vec::new());
         }
     }
