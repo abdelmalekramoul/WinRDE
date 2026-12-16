@@ -1973,6 +1973,13 @@ fn main() {
                 if msg.lParam & (1 << 30) == 0 { tab_close(browser); } // only the first key-down, never auto-repeat
                 continue;
             }
+            if msg.message == WM_CHAR && !browser.is_null() && terminal_key(&msg, ST.with_borrow(|s| s.list))
+                && IsWindowEnabled(browser) != 0
+                && [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN].into_iter().all(|vk| GetKeyState(vk as i32) >= 0)
+            {
+                if msg.lParam & (1 << 30) == 0 { queue_terminal(cur_dir()); }
+                continue;
+            }
             if desk() && desk::context_key(&msg) { continue; }
             // Alt+Left / Right / Up / Enter arrive as WM_SYSKEYDOWN at the list, which never reports them: handle them here
             if msg.message == WM_SYSKEYDOWN && !desk() {

@@ -94,6 +94,46 @@ pub(super) fn term_label() -> &'static str { t!("Открыть в Термин�
 
 pub(super) fn code_label() -> &'static str { t!("Открыть в VS Code", "Open in VS Code", ja: "VS Code で開く", pt: "Abrir no VS Code", zh: "在 VS Code 中打开", es: "Abrir en VS Code", de: "In VS Code öffnen", fr: "Ouvrir dans VS Code", tr: "VS Code'da aç", tw: "在 VS Code 中開啟") }
 
+// WM_CHAR respects the active keyboard layout. Leave edits (including inline rename) alone.
+pub(super) fn terminal_key(msg: &MSG, list: HWND) -> bool {
+    msg.message == WM_CHAR && msg.wParam == b'`' as usize && !list.is_null() && msg.hwnd == list
+}
+
+// Capture the tab now. Checking a network directory and starting wt can both block.
+// One worker and one queued press bound the cost even if the share stops responding.
+pub(super) fn queue_terminal(dir: PathBuf) {
+    use std::sync::{OnceLock, mpsc};
+    static TX: OnceLock<Option<mpsc::SyncSender<PathBuf>>> = OnceLock::new();
+    let tx = TX.get_or_init(|| {
+        let (tx, rx) = mpsc::sync_channel::<PathBuf>(1);
+        std::thread::Builder::new().spawn(move || {
+            for path in rx {
+                if console_dir(&path) { open_term(&path); }
+            }
+        }).ok()?;
+        Some(tx)
+    });
+    if let Some(tx) = tx { let _ = tx.try_send(dir); }
+}
+
+#[test]
+fn only_a_translated_backtick_addressed_to_the_file_list_opens_terminal() {
+    let list = std::ptr::dangling_mut();
+    let mut msg = MSG { hwnd: list, message: WM_CHAR, wParam: b'`' as usize, ..Default::default() };
+    assert!(terminal_key(&msg, list));
+    assert!(!terminal_key(&msg, std::ptr::null_mut()));
+    msg.hwnd = std::ptr::null_mut();
+    assert!(!terminal_key(&msg, list));
+    msg.hwnd = list;
+    msg.message = WM_KEYDOWN;
+    assert!(!terminal_key(&msg, list));
+    msg.message = WM_CHAR;
+    for c in b"~'a" {
+        msg.wParam = *c as usize;
+        assert!(!terminal_key(&msg, list));
+    }
+}
+
 pub(super) fn open_term(dir: &Path) {
     // "-d ." and not the path: wt reads a ";" in it as the next command
     if let Some(exe) = wt() { let _ = std::process::Command::new(exe).args(["-d", "."]).current_dir(dir).spawn(); }
