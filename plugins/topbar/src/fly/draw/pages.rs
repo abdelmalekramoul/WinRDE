@@ -844,8 +844,15 @@ pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT
                 }),
             };
             if let Some(item) = dragged_item {
+                // Keep DWM VSync driving frames during drag so high-rate WM_MOUSEMOVE never starves WM_PAINT,
+                // and read live cursor position at paint time so the held icon has zero message-queue lag.
+                BUSY.set(true);
+                let mut cur = POINT { x: d.cur.0, y: d.cur.1 };
+                if GetCursorPos(&mut cur) == 0 || ScreenToClient(FH.get(), &mut cur) == 0 {
+                    cur = POINT { x: d.cur.0, y: d.cur.1 };
+                }
                 let (gw, gh) = (sc(86), sc(PIN_H));
-                let ghost = RECT { left: d.cur.0 - gw / 2, top: d.cur.1 - gh / 2, right: d.cur.0 + gw / 2, bottom: d.cur.1 + gh / 2 };
+                let ghost = RECT { left: cur.x - gw / 2, top: cur.y - gh / 2, right: cur.x + gw / 2, bottom: cur.y + gh / 2 };
                 fill_alpha(dc, RECT { left: ghost.left - sc(2), top: ghost.top + sc(4), right: ghost.right + sc(2), bottom: ghost.bottom + sc(8) }, 0x5500_0000, sc(12));
                 surface(dc, ghost, mix(card, pal().accent, 0.14), sc(10));
                 draw_pin_tile(dc, ghost, &item, &apps, card, f_small, f_txt, px);
@@ -878,20 +885,31 @@ unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32
     IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
     let title_rc = group_title_rect(target);
     let rename = GROUP_RENAME.with_borrow(|r| r.clone());
-    if let Some(buf) = rename {
-        fill(dc, title_rc, pal().accent, sc(8));
-        fill(dc, inset(title_rc, sc(1).max(1)), mix(card, pal().bg, 0.35), sc(6));
+    if let Some(ren) = rename {
         SelectObject(dc, f_title);
         let inner = RECT { left: title_rc.left + sc(10), right: title_rc.right - sc(10), ..title_rc };
-        text(dc, &buf, inner, pal().text, DT_LEFT);
-        if (now_ms() / 530).is_multiple_of(2) {
-            let mut cr = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-            if !buf.is_empty() {
-                DrawTextW(dc, wide(&buf).as_ptr(), -1, &mut cr, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-            }
-            let caret_x = (inner.left + cr.right + sc(1)).min(inner.right - sc(2));
-            fill(dc, RECT { left: caret_x, top: title_rc.top + sc(7), right: caret_x + sc(2).max(1), bottom: title_rc.bottom - sc(7) }, pal().accent, 0);
+        let mut full_rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        if !ren.buf.is_empty() {
+            DrawTextW(dc, wide(&ren.buf).as_ptr(), -1, &mut full_rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
         }
+        let tx = ((inner.left + inner.right - full_rc.right) / 2).max(inner.left);
+        if ren.sel_all && !ren.buf.is_empty() {
+            let ac = pal().accent;
+            let ac_rgb = (ac & 255) << 16 | (ac & 0xFF00) | (ac >> 16 & 255);
+            fill_alpha(dc, RECT { left: tx - sc(3), top: title_rc.top + sc(4), right: (tx + full_rc.right + sc(3)).min(inner.right), bottom: title_rc.bottom - sc(5) }, 0x4800_0000 | ac_rgb, sc(4));
+        }
+        text(dc, &ren.buf, RECT { left: tx, right: inner.right, ..title_rc }, pal().text, DT_LEFT);
+        if !ren.sel_all && (now_ms() / 530).is_multiple_of(2) {
+            let b = char_byte_idx(&ren.buf, ren.cursor.min(ren.buf.chars().count()));
+            let mut pre_rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            if b > 0 {
+                DrawTextW(dc, wide(&ren.buf[..b]).as_ptr(), -1, &mut pre_rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+            }
+            let caret_x = (tx + pre_rc.right).min(inner.right - sc(2));
+            fill(dc, RECT { left: caret_x, top: title_rc.top + sc(6), right: caret_x + sc(2).max(1), bottom: title_rc.bottom - sc(6) }, pal().accent, 0);
+        }
+        let line_h = sc(2).max(2);
+        fill(dc, RECT { left: title_rc.left + sc(8), top: title_rc.bottom - line_h, right: title_rc.right - sc(8), bottom: title_rc.bottom }, pal().accent, line_h);
         BUSY.set(true);
     } else {
         glow(dc, title_rc.top * 4096 + title_rc.left + 1_000_000, !drag_on && over == Some(Act::PinGroupTitle), title_rc, card, mix(card, pal().text, 0.06), sc(8));

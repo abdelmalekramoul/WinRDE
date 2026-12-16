@@ -764,19 +764,25 @@ pub(super) fn open_group_snapshot() -> Option<(OpenPinGroup, String, Vec<String>
 }
 
 pub(super) fn start_group_rename() {
-    if GROUP_RENAME.with_borrow(|r| r.is_some()) {
+    if GROUP_RENAME.with_borrow_mut(|slot| {
+        let Some(r) = slot.as_mut() else { return false };
+        r.sel_all = false;
+        r.cursor = r.buf.chars().count();
+        true
+    }) {
         return;
     }
     if let Some((_, name, _)) = open_group_snapshot() {
-        GROUP_RENAME.set(Some(name));
+        let cursor = name.chars().count();
+        GROUP_RENAME.set(Some(GroupRename { buf: name, cursor, sel_all: false }));
     }
 }
 
 pub(super) fn commit_group_rename() {
-    let Some(buf) = GROUP_RENAME.take() else { return };
+    let Some(r) = GROUP_RENAME.take() else { return };
     let Some(og) = OPEN_PIN_GROUP.get() else { return };
     let mut layout = PIN_LAYOUT.lock().unwrap();
-    if layout.rename_group(og.idx, &buf) {
+    if layout.rename_group(og.idx, &r.buf) {
         save_pins(&layout);
     }
 }

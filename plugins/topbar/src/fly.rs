@@ -75,6 +75,13 @@ struct OpenPinGroup {
     t0: std::time::Instant,
 }
 
+#[derive(Clone)]
+struct GroupRename {
+    buf: String,
+    cursor: usize,
+    sel_all: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PinDragSrc {
     Top(usize),
@@ -232,7 +239,7 @@ thread_local! {
     static ICON_RETRY: RefCell<HashSet<Vec<u16>>> = RefCell::new(HashSet::new()); // paths whose icon failed once: retried once
     static SEL: Cell<usize> = const { Cell::new(0) }; // Start: the row Enter opens (arrow keys move it)
     static OPEN_PIN_GROUP: Cell<Option<OpenPinGroup>> = const { Cell::new(None) };
-    static GROUP_RENAME: RefCell<Option<String>> = const { RefCell::new(None) };
+    static GROUP_RENAME: RefCell<Option<GroupRename>> = const { RefCell::new(None) };
     static PIN_DRAG: Cell<Option<PinDrag>> = const { Cell::new(None) };
     static TILE_GLIDE: RefCell<HashMap<String, (f32, f32, std::time::Instant)>> = RefCell::new(HashMap::new());
     static OVER: Cell<Option<Act>> = const { Cell::new(None) };
@@ -585,19 +592,140 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
     }
 }
 
-fn handle_group_rename_char(c: u32) {
+fn char_byte_idx(s: &str, ci: usize) -> usize {
+    s.char_indices().nth(ci).map_or(s.len(), |(b, _)| b)
+}
+
+fn handle_group_rename_key(wp: usize) -> bool {
+    GROUP_RENAME.with_borrow_mut(|slot| {
+        let Some(r) = slot.as_mut() else { return false };
+        let len = r.buf.chars().count();
+        r.cursor = r.cursor.min(len);
+        match wp as u16 {
+            VK_LEFT => {
+                r.cursor = if r.sel_all { 0 } else { r.cursor.saturating_sub(1) };
+                r.sel_all = false;
+                true
+            }
+            VK_RIGHT => {
+                r.cursor = if r.sel_all { len } else { (r.cursor + 1).min(len) };
+                r.sel_all = false;
+                true
+            }
+            VK_HOME => {
+                r.cursor = 0;
+                r.sel_all = false;
+                true
+            }
+            VK_END => {
+                r.cursor = len;
+                r.sel_all = false;
+                true
+            }
+            VK_DELETE => {
+                if r.sel_all {
+                    r.buf.clear();
+                    r.cursor = 0;
+                    r.sel_all = false;
+                } else if r.cursor < len {
+                    let b = char_byte_idx(&r.buf, r.cursor);
+                    r.buf.remove(b);
+                }
+                true
+            }
+            _ => false,
+        }
+    })
+}
+
+unsafe fn handle_group_rename_char(hw: HWND, c: u32) {
     match c {
-        27 => GROUP_RENAME.set(None), // Esc cancels rename without closing the group card
         13 => commit_group_rename(),
-        8 => _ = GROUP_RENAME.with_borrow_mut(|r| r.as_mut().and_then(String::pop)),
-        127 => GROUP_RENAME.with_borrow_mut(|r| if let Some(buf) = r.as_mut() {
-            let t = buf.trim_end().len();
-            buf.truncate(buf[..t].rfind(' ').map_or(0, |i| i + 1));
+        1 => GROUP_RENAME.with_borrow_mut(|slot| if let Some(r) = slot.as_mut() {
+            r.sel_all = !r.buf.is_empty();
+            r.cursor = r.buf.chars().count();
+        }), // Ctrl+A
+        3 => {
+            if let Some(txt) = GROUP_RENAME.with_borrow(|slot| slot.as_ref().filter(|r| !r.buf.is_empty()).map(|r| r.buf.clone())) {
+                crate::hist::set_text(hw, &txt);
+            }
+        } // Ctrl+C
+        24 => {
+            let txt = GROUP_RENAME.with_borrow_mut(|slot| {
+                let r = slot.as_mut()?;
+                if !r.sel_all || r.buf.is_empty() {
+                    return None;
+                }
+                let out = std::mem::take(&mut r.buf);
+                r.cursor = 0;
+                r.sel_all = false;
+                Some(out)
+            });
+            if let Some(txt) = txt {
+                crate::hist::set_text(hw, &txt);
+            }
+        } // Ctrl+X
+        22 => {
+            if let Some(clip) = crate::hist::get_text(hw) {
+                let clean: String = clip.chars().filter(|&ch| (ch as u32) >= 32 && !matches!(ch, '[' | ']')).collect();
+                if !clean.is_empty() {
+                    GROUP_RENAME.with_borrow_mut(|slot| if let Some(r) = slot.as_mut() {
+                        if r.sel_all {
+                            r.buf.clear();
+                            r.cursor = 0;
+                            r.sel_all = false;
+                        }
+                        let len = r.buf.chars().count();
+                        r.cursor = r.cursor.min(len);
+                        let room = 40usize.saturating_sub(len);
+                        let piece: String = clean.chars().take(room).collect();
+                        let added = piece.chars().count();
+                        let b = char_byte_idx(&r.buf, r.cursor);
+                        r.buf.insert_str(b, &piece);
+                        r.cursor += added;
+                    });
+                }
+            }
+        } // Ctrl+V
+        8 => GROUP_RENAME.with_borrow_mut(|slot| if let Some(r) = slot.as_mut() {
+            if r.sel_all {
+                r.buf.clear();
+                r.cursor = 0;
+                r.sel_all = false;
+            } else if r.cursor > 0 {
+                let b = char_byte_idx(&r.buf, r.cursor - 1);
+                r.buf.remove(b);
+                r.cursor -= 1;
+            }
+        }),
+        127 => GROUP_RENAME.with_borrow_mut(|slot| if let Some(r) = slot.as_mut() {
+            if r.sel_all {
+                r.buf.clear();
+                r.cursor = 0;
+                r.sel_all = false;
+            } else if r.cursor > 0 {
+                let end_b = char_byte_idx(&r.buf, r.cursor);
+                let head = &r.buf[..end_b];
+                let t = head.trim_end().len();
+                let start_b = head[..t].rfind(' ').map_or(0, |i| i + 1);
+                let removed = r.buf[start_b..end_b].chars().count();
+                r.buf.drain(start_b..end_b);
+                r.cursor -= removed;
+            }
         }),
         _ => if let Some(ch) = char::from_u32(c).filter(|&ch| c >= 32 && !matches!(ch, '[' | ']')) {
-            GROUP_RENAME.with_borrow_mut(|r| if let Some(buf) = r.as_mut() {
-                if buf.chars().count() < 40 {
-                    buf.push(ch);
+            GROUP_RENAME.with_borrow_mut(|slot| if let Some(r) = slot.as_mut() {
+                if r.sel_all {
+                    r.buf.clear();
+                    r.cursor = 0;
+                    r.sel_all = false;
+                }
+                let len = r.buf.chars().count();
+                if len < 40 {
+                    r.cursor = r.cursor.min(len);
+                    let b = char_byte_idx(&r.buf, r.cursor);
+                    r.buf.insert(b, ch);
+                    r.cursor += 1;
                 }
             });
         },
@@ -671,6 +799,7 @@ const MHEAD_H: i32 = 58;
 
 /// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
 pub fn close() {
+    commit_group_rename();
     OPEN_PIN_GROUP.set(None);
     GROUP_RENAME.set(None);
     PIN_DRAG.set(None);
@@ -1146,7 +1275,11 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             GROUP_RENAME.set(None);
         }
         Act::PinGroupCard => {
-            commit_group_rename();
+            if GROUP_RENAME.with_borrow(|r| r.is_some()) {
+                commit_group_rename();
+            } else {
+                OPEN_PIN_GROUP.set(None);
+            }
         }
         Act::PinGroupTitle => {
             start_group_rename();
@@ -1305,7 +1438,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                         live_pin_drag(&mut d);
                     }
                     PIN_DRAG.set(Some(d));
-                    if d.active {
+                    if d.active && VSYNC_HW.load(Acquire) != hw as isize {
                         InvalidateRect(hw, null(), 0);
                     }
                 }
@@ -1358,6 +1491,11 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     if let Some(path) = path {
                         app_menu_path(hw, &path, x, y);
                     }
+                }
+                (Kind::Start, Some((_, Act::PinGroupBackdrop))) => {
+                    commit_group_rename();
+                    OPEN_PIN_GROUP.set(None);
+                    GROUP_RENAME.set(None);
                 }
                 (Kind::Start, Some((_, Act::PinGroupMember(m)))) => {
                     commit_group_rename();
@@ -1441,6 +1579,34 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 InvalidateRect(hw, null(), 0);
             }
         }
+        WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
+            if k == Kind::Cal && REM_TEXT.with_borrow(|t| !t.is_empty()) {
+                REM_TEXT.set(String::new()); // Esc clears the field first, the next one closes
+            } else if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) {
+                GROUP_RENAME.set(None); // Esc cancels rename without closing the group card
+            } else if CTX.with_borrow(|c| c.is_some()) {
+                CTX.set(None);
+            } else if PASS.with_borrow(|p| p.is_some()) {
+                PASS.set(None);
+            } else if k == Kind::Start && OPEN_PIN_GROUP.get().is_some() {
+                OPEN_PIN_GROUP.set(None); // Esc closes the group card without closing Start
+            } else if k == Kind::Start && QUERY.with_borrow(|q| !q.is_empty()) {
+                QUERY.set(String::new()); // Esc clears the search first, the next one closes
+                QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
+                SCROLL_Y.set(0);
+                SEL.set(0);
+            } else {
+                close();
+                return 0;
+            }
+            InvalidateRect(hw, null(), 0);
+            repaint_bar();
+        }
+        WM_KEYDOWN if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) => {
+            if handle_group_rename_key(wp) {
+                InvalidateRect(hw, null(), 0);
+            }
+        }
         WM_KEYDOWN if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
             if move_start_sel(size(Kind::Start).0, wp) {
                 InvalidateRect(hw, null(), 0);
@@ -1448,7 +1614,9 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         }
         WM_CHAR => {
             let c = wp as u32;
-            if k == Kind::Cal && c != 27 {
+            if c == 27 {
+                return 0; // handled in WM_KEYDOWN(VK_ESCAPE)
+            } else if k == Kind::Cal {
                 // typing in the calendar goes to the reminder field
                 REM_PAST.set(false);
                 match c {
@@ -1456,26 +1624,8 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     8 => _ = REM_TEXT.with_borrow_mut(|t| t.pop()),
                     _ => if let Some(ch) = char::from_u32(c).filter(|_| c >= 32) { REM_TEXT.with_borrow_mut(|t| if t.chars().count() < 80 { t.push(ch) }) },
                 }
-            } else if k == Kind::Cal && REM_TEXT.with_borrow(|t| !t.is_empty()) {
-                REM_TEXT.set(String::new()); // Esc clears the field first, the next one closes
             } else if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) {
-                handle_group_rename_char(c);
-            } else if c == 27 {
-                if CTX.with_borrow(|c| c.is_some()) {
-                    CTX.set(None);
-                } else if PASS.with_borrow(|p| p.is_some()) {
-                    PASS.set(None);
-                } else if k == Kind::Start && OPEN_PIN_GROUP.get().is_some() {
-                    OPEN_PIN_GROUP.set(None); // Esc closes the group card without closing Start
-                } else if k == Kind::Start && QUERY.with_borrow(|q| !q.is_empty()) {
-                    QUERY.set(String::new()); // Esc clears the search first, the next one closes
-                    QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
-                    SCROLL_Y.set(0);
-                    SEL.set(0);
-                } else {
-                    close();
-                    return 0;
-                }
+                handle_group_rename_char(hw, c);
             } else if k == Kind::Wifi && PASS.with_borrow(|p| p.is_some()) {
                 if c == 13 {
                     if let Some((i, p)) = PASS.take() {
