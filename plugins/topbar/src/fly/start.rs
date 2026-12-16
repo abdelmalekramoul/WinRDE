@@ -85,7 +85,8 @@ pub fn load_apps() {
             let p = e.path();
             if p.is_dir() && depth < 4 {
                 walk(&p, depth + 1, out);
-            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
+            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk") || x.eq_ignore_ascii_case("appref-ms")) {
+                // .appref-ms: a ClickOnce app's Start entry (it has no .lnk, and the Apps folder ids below skip it)
                 let name = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
                 let entry = AppEntry::new(name, wide(&p.to_string_lossy()), false);
                 if !entry.lower.contains("uninstall") {
@@ -341,15 +342,12 @@ pub(super) fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, C
                 }
                 let mut apps = APPS.lock().unwrap();
                 apps.retain(|a| !a.loose);
-                let mut added = false;
-                for line in found.iter().filter(|l| has_exe_suffix(l)).take(12) {
-                    let w = wide(line);
-                    if apps.iter().any(|a| a.path == w) {
-                        continue;
-                    }
-                    let name = std::path::Path::new(line).file_stem().unwrap_or_default().to_string_lossy().to_string();
+                // one row per name, no build output or temp copies, nothing Start already lists under that name
+                let listed: Vec<&str> = apps.iter().map(|a| a.lower.as_str()).collect();
+                let picked: Vec<(String, Vec<u16>)> = crate::loose::pick(&found, &listed, 12).into_iter().map(|(n, p)| (n, wide(p))).collect();
+                let added = !picked.is_empty();
+                for (name, w) in picked {
                     apps.push(AppEntry::new(name, w, true));
-                    added = true;
                 }
                 drop(apps);
                 if added {
