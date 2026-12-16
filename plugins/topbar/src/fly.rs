@@ -146,6 +146,49 @@ static READ_TARGET: AtomicIsize = AtomicIsize::new(0);
 const ROWS: usize = 10;
 const WM_APP_ICON: u32 = WM_APP + 20;
 const WM_APP_APPS: u32 = WM_APP + 21;
+const WM_APP_FRAME: u32 = WM_APP + 22;
+static VSYNC_HW: AtomicIsize = AtomicIsize::new(0);
+static VSYNC_PENDING: AtomicBool = AtomicBool::new(false);
+static VSYNC_WAKE: OnceLock<std::sync::Arc<(Mutex<()>, Condvar)>> = OnceLock::new();
+
+fn vsync_loop(wake: &(Mutex<()>, Condvar)) {
+    loop {
+        {
+            let mut g = wake.0.lock().unwrap();
+            while VSYNC_HW.load(Acquire) == 0 {
+                g = wake.1.wait(g).unwrap();
+            }
+        }
+        let ok = unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() } == 0;
+        if !ok {
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+        let h = VSYNC_HW.load(Acquire) as HWND;
+        if !h.is_null() && !VSYNC_PENDING.swap(true, Relaxed) && unsafe { PostMessageW(h, WM_APP_FRAME, 0, 0) } == 0 {
+            VSYNC_PENDING.store(false, Relaxed);
+            VSYNC_HW.store(0, Release);
+        }
+    }
+}
+
+/// Drives flyout animations on DWM VSync instead of SetTimer's 15.6ms tick; sleeps on a Condvar when idle (0% CPU).
+pub(super) fn vsync_set(hw: HWND, active: bool) {
+    if !active {
+        VSYNC_HW.store(0, Release);
+        return;
+    }
+    let target = hw as isize;
+    if VSYNC_HW.swap(target, Release) != target {
+        let wake = VSYNC_WAKE.get_or_init(|| {
+            let p = std::sync::Arc::new((Mutex::new(()), Condvar::new()));
+            let q = p.clone();
+            let _ = std::thread::Builder::new().name("topbar-vsync".into()).spawn(move || vsync_loop(&q));
+            p
+        });
+        let _g = wake.0.lock().unwrap();
+        wake.1.notify_one();
+    }
+}
 const ICON_CACHE_CAP: usize = 1024; // every Start entry is pre-warmed now: the cache must hold the whole list
 
 struct IconQueue {
@@ -645,8 +688,9 @@ pub fn close() {
         repaint_bar(); // the search pill drops the typed text
         kill_ghost();
         GHOST.set((h, now_ms(), FIN.get()));
+        vsync_set(null_mut(), false);
+        VSYNC_PENDING.store(false, Relaxed);
         KillTimer(h, 1);
-        KillTimer(h, 2);
         SetTimer(h, 3, 15, None);
     }
 }
@@ -1217,8 +1261,9 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
         }
         WM_DROPFILES => on_files(hw, wp as HDROP),
-        WM_TIMER if wp == 2 => {
-            InvalidateRect(hw, null(), 0);
+        WM_APP_FRAME => {
+            VSYNC_PENDING.store(false, Relaxed);
+            RedrawWindow(hw, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
         }
         WM_TIMER => {
             if k == Kind::Cal {
@@ -1271,9 +1316,11 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     slide(a, x, rc);
                 }
             }
-            let o = act_at(k, x, y).map(|a| a.1);
-            if OVER.replace(o) != o || DRAG.get() != 0 {
-                InvalidateRect(hw, null(), 0);
+            if !PIN_DRAG.get().is_some_and(|d| d.active) {
+                let o = act_at(k, x, y).map(|a| a.1);
+                if OVER.replace(o) != o || DRAG.get() != 0 {
+                    InvalidateRect(hw, null(), 0);
+                }
             }
         }
         WM_LBUTTONDOWN => {

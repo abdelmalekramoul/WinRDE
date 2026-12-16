@@ -623,12 +623,11 @@ unsafe fn draw_pin_tile(dc: HDC, rc: RECT, item: &crate::start_pins::StartItem, 
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn paint_start(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_semi: HFONT, f_title: HFONT, f_label: HFONT) {
+pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_semi: HFONT, f_title: HFONT, f_label: HFONT) {
     let card = card();
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);
     let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, hot(a), rc, from, to, rad);
-    let rs = rects(k);
     surface(dc, r(20, 20, w - 20, 56), card, sc(36));
     SelectObject(dc, f_glyph);
     text(dc, "\u{E721}", r(28, 20, 56, 56), pal().dim, DT_CENTER);
@@ -646,13 +645,13 @@ pub(super) unsafe fn paint_start(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
     }
     let cx = (sc(64) + tr.right).min(sc(w - 64)) + sc(1);
     fill(dc, RECT { left: cx, top: sc(28), right: cx + sc(1).max(1), bottom: sc(48) }, pal().accent, 0);
-    if let Some(&(kr, ka)) = rs.iter().find(|(_, a)| *a == Act::Keyboard) {
-        g(ka, kr, card, mix(card, pal().text, 0.1), sc(14));
-        SelectObject(dc, f_glyph);
-        text(dc, "\u{E765}", kr, if hot(ka) { pal().text } else { pal().dim }, DT_CENTER); // keyboard
-        SelectObject(dc, f_txt);
-    }
-    if let Some(&(sr, sa)) = rs.iter().find(|(_, a)| *a == Act::Store) {
+    let (kr, ka) = (r(w - 58, 24, w - 26, 52), Act::Keyboard);
+    g(ka, kr, card, mix(card, pal().text, 0.1), sc(14));
+    SelectObject(dc, f_glyph);
+    text(dc, "\u{E765}", kr, if hot(ka) { pal().text } else { pal().dim }, DT_CENTER); // keyboard
+    SelectObject(dc, f_txt);
+    if crate::opt(crate::Opt::NoStore) == 0 {
+        let (sr, sa) = (r(20, 66, w - 20, 118), Act::Store);
         let tint = mix(card, pal().accent, 0.16);
         g(sa, sr, tint, mix(tint, pal().accent, 0.12), sc(12));
         fill(dc, RECT { left: sr.left, top: sr.top + sc(12), right: sr.left + sc(3), bottom: sr.bottom - sc(12) }, pal().accent, sc(3));
@@ -674,7 +673,7 @@ pub(super) unsafe fn paint_start(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
     let vp_top = list_y();
     let vp_bot = start_vp_bottom();
     let hov = subtle_hover();
-    let f = filtered();
+    let f = &layout.filtered;
     let pin_items = PIN_LAYOUT.lock().unwrap().items.clone();
     let drop_preview = active_drag.and_then(|d| pin_drop_preview(w, d));
     let apps = APPS.lock().unwrap();
@@ -804,13 +803,13 @@ pub(super) unsafe fn paint_start(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
     RestoreDC(dc, saved);
 
     // Footer: power buttons and hint line
-    for (rc, a) in &rs {
-        if let Act::Power(p) = *a {
-            let armed = CONFIRM.get() == p as i32;
-            glow(dc, rc.top * 4096 + rc.left + 1_000_000, armed || hot(*a), *rc, pal().bg, if armed { BAD } else { pal().hover }, sc(8));
-            SelectObject(dc, f_glyph);
-            text(dc, ["\u{E72E}", "\u{E708}", "\u{E777}", "\u{E7E8}"][p as usize], *rc, pal().text, DT_CENTER);
-        }
+    for p in 0..4u8 {
+        let rc = r(w - 16 - 4 * 44 + 44 * p as i32, h - 52, w - 16 - 4 * 44 + 44 * (p as i32 + 1) - 4, h - 12);
+        let a = Act::Power(p);
+        let armed = CONFIRM.get() == p as i32;
+        glow(dc, rc.top * 4096 + rc.left + 1_000_000, armed || hot(a), rc, pal().bg, if armed { BAD } else { pal().hover }, sc(8));
+        SelectObject(dc, f_glyph);
+        text(dc, ["\u{E72E}", "\u{E708}", "\u{E777}", "\u{E7E8}"][p as usize], rc, pal().text, DT_CENTER);
     }
     SelectObject(dc, f_small);
     let note = NOTE.with_borrow(|n| n.clone());

@@ -50,6 +50,7 @@ pub(super) enum StartNode {
 
 pub(super) struct StartLayout {
     pub(super) nodes: Vec<StartNode>,
+    pub(super) filtered: Vec<usize>,
     pub(super) content_h: i32,
     pub(super) pin_count: usize,
     pub(super) app_count: usize,
@@ -174,7 +175,7 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
         }
     }
 
-    StartLayout { nodes, content_h: y, pin_count, app_count, all_grid: grid_all }
+    StartLayout { nodes, filtered: f, content_h: y, pin_count, app_count, all_grid: grid_all }
 }
 
 /// Physical client RECT for a layout node at the given logical pixel scroll offset.

@@ -106,16 +106,12 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
 
     BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, of);
-    for f in [f_txt, f_small, f_glyph, f_title, f_big, f_semi, f_head, f_gs, f_label] {
+    for f in [f_txt, f_small, f_glyph, f_title, f_big, f_semi, f_head, f_gs, f_label, f_tiny] {
         DeleteObject(f);
     }
     SelectObject(dc, old);
     DeleteObject(bmp);
     DeleteDC(dc);
-    if BUSY.get() {
-        SetTimer(hw, 2, 10, None); // next animation frame (~64 FPS on Windows 15.6ms tick)
-    } else {
-        KillTimer(hw, 2);
-    }
+    vsync_set(hw, BUSY.get());
     EndPaint(hw, &ps);
 }
