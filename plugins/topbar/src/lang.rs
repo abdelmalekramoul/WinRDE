@@ -152,6 +152,26 @@ pub(crate) unsafe fn lang_menu(bar: HWND) {
     });
 }
 
+/// Windows' input indicator window (the TSF "InputIndicator" class, owned by TextInputHost): the clock-area language
+/// button Explorer's taskbar draws. Also a title-bar pill in apps that have Touch keyboard / "Show text suggestions" on.
+const INPUT_INDICATOR_CLASS: &str = "InputIndicator";
+
+/// Hides the shell's own input indicator window when `Opt::NoLang` is on (no explorer: topbar IS the shell and Explorer's
+/// clock-area copy never shows; what remains is that title-bar pill). A window already hidden is left alone, so a
+/// window we never showed stays ours to keep hidden on every WM_WININICHANGE.
+pub(crate) unsafe fn hide_win_input_indicator() {
+    let mut h = null_mut();
+    loop {
+        h = FindWindowExW(null_mut(), h, wide(INPUT_INDICATOR_CLASS).as_ptr(), null());
+        if h.is_null() {
+            return;
+        }
+        if IsWindowVisible(h) != 0 {
+            ShowWindow(h, SW_HIDE);
+        }
+    }
+}
+
 /// The window in front is one of the bar's own (Start, a flyout).
 pub(crate) unsafe fn own_foreground() -> bool {
     let mut pid = 0u32;
