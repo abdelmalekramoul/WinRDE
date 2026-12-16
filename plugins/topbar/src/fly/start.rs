@@ -33,6 +33,7 @@ pub(super) const GROUP_COLS: usize = 4;
 pub(super) const GROUP_CARD_W: i32 = 400;
 pub(super) const GROUP_TITLE_H: i32 = 48;
 pub(super) const GROUP_ANIM_MS: f32 = 140.0;
+pub(super) const TILE_GLIDE_MS: f32 = 150.0;
 
 #[derive(Clone)]
 pub(super) enum StartNode {
@@ -800,6 +801,168 @@ fn top_drop_hit(pin_layout: &crate::start_pins::PinLayout, w: i32, from: usize, 
     None
 }
 
+pub(super) fn clear_tile_glide() {
+    TILE_GLIDE.with_borrow_mut(HashMap::clear);
+}
+
+pub(super) fn pin_item_glide_key(item: &crate::start_pins::StartItem) -> String {
+    match item {
+        crate::start_pins::StartItem::App(p) => format!("a:{}", p.to_lowercase()),
+        crate::start_pins::StartItem::Group { name, apps } => {
+            format!("g:{}:{}", name, apps.first().map(|s| s.to_lowercase()).unwrap_or_default())
+        }
+    }
+}
+
+pub(super) fn group_member_glide_key(path: &str) -> String {
+    format!("m:{}", path.to_lowercase())
+}
+
+fn tile_glide_current(key: &str, now: u64) -> (f32, f32) {
+    TILE_GLIDE.with_borrow(|m| {
+        let Some(&(dx, dy, t0)) = m.get(key) else { return (0.0, 0.0) };
+        let elapsed = now.saturating_sub(t0) as f32;
+        if elapsed >= TILE_GLIDE_MS {
+            return (0.0, 0.0);
+        }
+        let rem = 1.0 - ease(elapsed / TILE_GLIDE_MS);
+        (dx * rem, dy * rem)
+    })
+}
+
+pub(super) fn tile_glide_offset(key: &str, now: u64) -> (i32, i32) {
+    let (off, active) = TILE_GLIDE.with_borrow_mut(|m| {
+        let Some(&(dx, dy, t0)) = m.get(key) else { return ((0, 0), false) };
+        let elapsed = now.saturating_sub(t0) as f32;
+        if elapsed >= TILE_GLIDE_MS {
+            m.remove(key);
+            return ((0, 0), false);
+        }
+        let rem = 1.0 - ease(elapsed / TILE_GLIDE_MS);
+        (((dx * rem).round() as i32, (dy * rem).round() as i32), true)
+    });
+    if active {
+        BUSY.set(true);
+    }
+    off
+}
+
+/// Live-reorders Pinned tiles in memory during WM_MOUSEMOVE and seeds TILE_GLIDE offsets for displaced tiles.
+pub(super) unsafe fn live_pin_drag(d: &mut PinDrag) {
+    let (w, h) = size(Kind::Start);
+    match d.src {
+        PinDragSrc::Top(from) => {
+            let mut layout = PIN_LAYOUT.lock().unwrap();
+            let Some((_, crate::start_pins::DropAction::Reorder(to), _)) = top_drop_hit(&layout, w, from, d.cur) else {
+                return;
+            };
+            if to == from {
+                return;
+            }
+            let now = now_ms();
+            let sy = SCROLL_Y.get();
+            let cw = (w - 24) / GRID_COLS as i32;
+            let slot_xy = |idx: usize| -> (i32, i32) {
+                let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
+                let rc = start_node_rect(12 + c * cw, START_HEADER_H + row * PIN_H, 12 + (c + 1) * cw, START_HEADER_H + (row + 1) * PIN_H, sy);
+                (rc.left, rc.top)
+            };
+            let old_pos: Vec<(String, f32, f32)> = layout.items.iter().enumerate().map(|(i, item)| {
+                let key = pin_item_glide_key(item);
+                let (bx, by) = slot_xy(i);
+                let (gx, gy) = tile_glide_current(&key, now);
+                (key, bx as f32 + gx, by as f32 + gy)
+            }).collect();
+            if !layout.reorder_top(from, to) {
+                return;
+            }
+            d.src = PinDragSrc::Top(to);
+            d.dirty = true;
+            PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+            let old_map: HashMap<&str, (f32, f32)> = old_pos.iter().map(|(k, x, y)| (k.as_str(), (*x, *y))).collect();
+            TILE_GLIDE.with_borrow_mut(|m| {
+                for (i, item) in layout.items.iter().enumerate() {
+                    if i == to {
+                        continue;
+                    }
+                    let key = pin_item_glide_key(item);
+                    if let Some(&(ox, oy)) = old_map.get(key.as_str()) {
+                        let (nx, ny) = slot_xy(i);
+                        let (dx, dy) = (ox - nx as f32, oy - ny as f32);
+                        if dx.abs() > 0.5 || dy.abs() > 0.5 {
+                            m.insert(key, (dx, dy, now));
+                        } else {
+                            m.remove(&key);
+                        }
+                    }
+                }
+            });
+        }
+        PinDragSrc::Member { group, member } => {
+            let mut layout = PIN_LAYOUT.lock().unwrap();
+            let member_count = match layout.items.get(group) {
+                Some(crate::start_pins::StartItem::Group { apps, .. }) => apps.len(),
+                _ => return,
+            };
+            if member_count == 0 {
+                return;
+            }
+            let card = group_card_rect(w, h, member_count);
+            if !pt_in_rect(card, d.cur.0, d.cur.1) {
+                return;
+            }
+            let mut to = None;
+            for j in 0..member_count {
+                let mrc = group_member_rect(card, j);
+                if mrc.bottom <= card.bottom && pt_in_rect(mrc, d.cur.0, d.cur.1) {
+                    to = Some(crate::start_pins::reorder_index(member, j, d.cur.0 - mrc.left, mrc.right - mrc.left));
+                    break;
+                }
+            }
+            let Some(to) = to else { return };
+            if to == member {
+                return;
+            }
+            let now = now_ms();
+            let old_pos: Vec<(String, f32, f32)> = match layout.items.get(group) {
+                Some(crate::start_pins::StartItem::Group { apps, .. }) => apps.iter().enumerate().map(|(j, path)| {
+                    let key = group_member_glide_key(path);
+                    let mrc = group_member_rect(card, j);
+                    let (gx, gy) = tile_glide_current(&key, now);
+                    (key, mrc.left as f32 + gx, mrc.top as f32 + gy)
+                }).collect(),
+                _ => return,
+            };
+            if !layout.reorder_in_group(group, member, to) {
+                return;
+            }
+            d.src = PinDragSrc::Member { group, member: to };
+            d.dirty = true;
+            PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+            let old_map: HashMap<&str, (f32, f32)> = old_pos.iter().map(|(k, x, y)| (k.as_str(), (*x, *y))).collect();
+            if let Some(crate::start_pins::StartItem::Group { apps, .. }) = layout.items.get(group) {
+                TILE_GLIDE.with_borrow_mut(|m| {
+                    for (j, path) in apps.iter().enumerate() {
+                        if j == to {
+                            continue;
+                        }
+                        let key = group_member_glide_key(path);
+                        if let Some(&(ox, oy)) = old_map.get(key.as_str()) {
+                            let mrc = group_member_rect(card, j);
+                            let (dx, dy) = (ox - mrc.left as f32, oy - mrc.top as f32);
+                            if dx.abs() > 0.5 || dy.abs() > 0.5 {
+                                m.insert(key, (dx, dy, now));
+                            } else {
+                                m.remove(&key);
+                            }
+                        }
+                    }
+                });
+            }
+        }
+    }
+}
+
 /// Drop preview for an active top-level Pinned tile drag: (hovered_idx, DropAction, target_rect).
 pub(super) fn pin_drop_preview(w: i32, d: PinDrag) -> Option<(usize, crate::start_pins::DropAction, RECT)> {
     let PinDragSrc::Top(from) = d.src else { return None };
@@ -864,7 +1027,7 @@ pub(super) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
                 }
                 None => false,
             };
-            if changed {
+            if changed || d.dirty {
                 save_pins(&layout);
             }
         }
@@ -888,13 +1051,13 @@ pub(super) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
                 }
                 let to = to.unwrap_or(member_count - 1);
                 let mut layout = PIN_LAYOUT.lock().unwrap();
-                if layout.reorder_in_group(group, member, to) {
+                if layout.reorder_in_group(group, member, to) || d.dirty {
                     save_pins(&layout);
                 }
             } else {
                 let dissolved = {
                     let mut layout = PIN_LAYOUT.lock().unwrap();
-                    if layout.ungroup_item(group, member, None) {
+                    if layout.ungroup_item(group, member, None) || d.dirty {
                         save_pins(&layout);
                     }
                     !matches!(layout.items.get(group), Some(crate::start_pins::StartItem::Group { .. }))

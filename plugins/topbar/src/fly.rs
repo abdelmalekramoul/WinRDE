@@ -87,6 +87,7 @@ struct PinDrag {
     down: (i32, i32),
     cur: (i32, i32),
     active: bool,
+    dirty: bool,
 }
 
 struct Net {
@@ -190,6 +191,7 @@ thread_local! {
     static OPEN_PIN_GROUP: Cell<Option<OpenPinGroup>> = const { Cell::new(None) };
     static GROUP_RENAME: RefCell<Option<String>> = const { RefCell::new(None) };
     static PIN_DRAG: Cell<Option<PinDrag>> = const { Cell::new(None) };
+    static TILE_GLIDE: RefCell<HashMap<String, (f32, f32, u64)>> = RefCell::new(HashMap::new());
     static OVER: Cell<Option<Act>> = const { Cell::new(None) };
     static DRAG: Cell<u8> = const { Cell::new(0) }; // 0 none, 1 volume slider, 2 brightness slider
     static MENU_X: Cell<i32> = const { Cell::new(0) };
@@ -629,6 +631,7 @@ pub fn close() {
     OPEN_PIN_GROUP.set(None);
     GROUP_RENAME.set(None);
     PIN_DRAG.set(None);
+    clear_tile_glide();
     let h = FH.replace(null_mut());
     if FLY.replace(None) == Some(Kind::Start) {
         start_changed();
@@ -814,6 +817,7 @@ pub fn toggle(k: Kind) {
                 OPEN_PIN_GROUP.set(None);
                 GROUP_RENAME.set(None);
                 PIN_DRAG.set(None);
+                clear_tile_glide();
                 let empty = APPS.lock().unwrap().is_empty();
                 let stale = now_ms().saturating_sub(LAST_APPS_LOAD.load(Relaxed)) >= 60_000;
                 if empty || stale {
@@ -1232,7 +1236,10 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             InvalidateRect(hw, null(), 0);
         }
         WM_CAPTURECHANGED => {
-            PIN_DRAG.set(None);
+            if PIN_DRAG.take().is_some_and(|d| d.dirty) {
+                let layout = PIN_LAYOUT.lock().unwrap();
+                save_pins(&layout);
+            }
             InvalidateRect(hw, null(), 0);
         }
         WM_MOUSEMOVE => {
@@ -1248,6 +1255,9 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     if !d.active && drag_crossed(d.down, d.cur) {
                         d.active = true;
                         SetCapture(hw);
+                    }
+                    if d.active {
+                        live_pin_drag(&mut d);
                     }
                     PIN_DRAG.set(Some(d));
                     if d.active {
@@ -1276,11 +1286,11 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     TILE_GRAB.set(Some((i, (x, y), (x, y))));
                     SetCapture(hw);
                 } else if let Act::PinItem(idx) = a {
-                    PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false }));
+                    PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false, dirty: false }));
                 } else if let Act::PinGroupMember(member) = a {
                     commit_group_rename();
                     if let Some(og) = OPEN_PIN_GROUP.get() {
-                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Member { group: og.idx, member }, down: (x, y), cur: (x, y), active: false }));
+                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Member { group: og.idx, member }, down: (x, y), cur: (x, y), active: false, dirty: false }));
                     }
                 } else {
                     run_act(a, rc, x);
@@ -1380,6 +1390,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 let max_y = max_scroll_y(start_layout(size(Kind::Start).0).content_h);
                 let cur = SCROLL_Y.get();
                 SCROLL_Y.set(if up { (cur - WHEEL_STEP).max(0) } else { (cur + WHEEL_STEP).min(max_y) });
+                clear_tile_glide();
                 InvalidateRect(hw, null(), 0);
             }
         }
@@ -1476,7 +1487,11 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     if changed {
                         OPEN_PIN_GROUP.set(None);
                         GROUP_RENAME.set(None);
-                        PIN_DRAG.set(None);
+                        if PIN_DRAG.take().is_some_and(|d| d.dirty) {
+                            let layout = PIN_LAYOUT.lock().unwrap();
+                            save_pins(&layout);
+                        }
+                        clear_tile_glide();
                         QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
                         SCROLL_Y.set(0);
                         SEL.set(0);

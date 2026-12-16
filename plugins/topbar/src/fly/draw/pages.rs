@@ -693,6 +693,7 @@ pub(super) unsafe fn paint_start(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
         }
     }
 
+    let now = now_ms();
     for node in &layout.nodes {
         match node {
             StartNode::SectionHeader { text: heading, top, bottom } => {
@@ -710,20 +711,21 @@ pub(super) unsafe fn paint_start(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
                     continue;
                 }
                 SelectObject(dc, f_label);
-                text(dc, label, rc, pal().dim, DT_LEFT);
+                text(dc, label, rc, pal().text, DT_LEFT);
                 SelectObject(dc, f_txt);
             }
             StartNode::PinTile { idx, left, top, right, bottom } => {
-                let rc = start_node_rect(*left, *top, *right, *bottom, sy);
-                if rc.bottom <= sc(vp_top) || rc.top >= sc(vp_bot) {
+                if active_drag.is_some_and(|d| d.src == PinDragSrc::Top(*idx)) {
                     continue;
                 }
                 let Some(item) = pin_items.get(*idx) else { continue };
-                let box_rc = tile_inset(rc);
-                if active_drag.is_some_and(|d| d.src == PinDragSrc::Top(*idx)) {
-                    fill(dc, box_rc, mix(pal().bg, pal().text, 0.04), sc(8));
+                let (gx, gy) = tile_glide_offset(&pin_item_glide_key(item), now);
+                let rc = start_node_rect(*left, *top, *right, *bottom, sy);
+                let rc = RECT { left: rc.left + gx, top: rc.top + gy, right: rc.right + gx, bottom: rc.bottom + gy };
+                if rc.bottom <= sc(vp_top) || rc.top >= sc(vp_bot) {
                     continue;
                 }
+                let box_rc = tile_inset(rc);
                 let pulse = match item {
                     crate::start_pins::StartItem::App(path) => JUST.with_borrow(|j| {
                         let age = now_ms().saturating_sub(j.1) as f32 / 1200.0;
@@ -791,23 +793,11 @@ pub(super) unsafe fn paint_start(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
         }
     }
 
-    if let Some((target, action, target_rc)) = drop_preview {
-        let is_noop = active_drag.is_some_and(|d| {
-            d.src == PinDragSrc::Top(target) || matches!(d.src, PinDragSrc::Top(from) if action == crate::start_pins::DropAction::Reorder(from))
-        });
-        if !is_noop {
-            match action {
-                crate::start_pins::DropAction::StackOn(_) => {
-                    let ac = pal().accent;
-                    let ac_rgb = (ac & 255) << 16 | (ac & 0xFF00) | (ac >> 16 & 255);
-                    fill_outline_alpha(dc, inset(target_rc, sc(4)), 0x2600_0000 | ac_rgb, 0xCC00_0000 | ac_rgb, sc(2).max(1) as f32, sc(8));
-                }
-                crate::start_pins::DropAction::Reorder(_) => {
-                    if let Some(d) = active_drag {
-                        paint_drop_bar(dc, target_rc, d.cur.0);
-                    }
-                }
-            }
+    if let Some((target, crate::start_pins::DropAction::StackOn(_), target_rc)) = drop_preview {
+        if active_drag.is_some_and(|d| d.src != PinDragSrc::Top(target)) {
+            let ac = pal().accent;
+            let ac_rgb = (ac & 255) << 16 | (ac & 0xFF00) | (ac >> 16 & 255);
+            fill_outline_alpha(dc, inset(target_rc, sc(4)), 0x2600_0000 | ac_rgb, 0xCC00_0000 | ac_rgb, sc(2).max(1) as f32, sc(8));
         }
     }
 
@@ -865,20 +855,13 @@ pub(super) unsafe fn paint_start(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
     }
 }
 
-unsafe fn paint_drop_bar(dc: HDC, rc: RECT, cur_x: i32) {
-    let bar_w = sc(3).max(2);
-    let bar_h = sc(46).min((rc.bottom - rc.top - sc(12)).max(sc(16)));
-    let cy = (rc.top + rc.bottom) / 2;
-    let bx = if cur_x < (rc.left + rc.right) / 2 { rc.left - sc(1) } else { rc.right - sc(2) };
-    fill(dc, RECT { left: bx, top: cy - bar_h / 2, right: bx + bar_w, bottom: cy + bar_h / 2 }, pal().accent, bar_w);
-}
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32, f_small: HFONT, f_txt: HFONT, f_title: HFONT, px: i32, active_drag: Option<PinDrag>) {
     let Some((og, gname, members)) = open_group_snapshot() else { return };
     let over = OVER.get();
     let drag_on = active_drag.is_some();
-    let raw_t = (now_ms().saturating_sub(og.t0) as f32 / GROUP_ANIM_MS).clamp(0.0, 1.0);
+    let now = now_ms();
+    let raw_t = (now.saturating_sub(og.t0) as f32 / GROUP_ANIM_MS).clamp(0.0, 1.0);
     let p = ease(raw_t);
     if raw_t < 1.0 {
         BUSY.set(true);
@@ -922,20 +905,15 @@ unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32
         if mrc.bottom > target.bottom {
             break;
         }
-        let box_rc = tile_inset(mrc);
-        let dragging_this = active_drag.is_some_and(|d| d.src == PinDragSrc::Member { group: og.idx, member: j });
-        if dragging_this {
-            fill(dc, box_rc, mix(card, pal().text, 0.05), sc(8));
+        if active_drag.is_some_and(|d| d.src == PinDragSrc::Member { group: og.idx, member: j }) {
             continue;
         }
+        let (gx, gy) = tile_glide_offset(&group_member_glide_key(mpath), now);
+        let mrc = RECT { left: mrc.left + gx, top: mrc.top + gy, right: mrc.right + gx, bottom: mrc.bottom + gy };
+        let box_rc = tile_inset(mrc);
         glow(dc, 4_000_000 + j as i32, !drag_on && over == Some(Act::PinGroupMember(j)), box_rc, card, mix(card, pal().text, 0.06), sc(8));
         let item = crate::start_pins::StartItem::App(mpath.clone());
         draw_pin_tile(dc, mrc, &item, apps, card, f_small, f_txt, px);
-        if let Some(d) = active_drag {
-            if matches!(d.src, PinDragSrc::Member { group, member } if group == og.idx && member != j) && pt_in_rect(mrc, d.cur.0, d.cur.1) {
-                paint_drop_bar(dc, mrc, d.cur.0);
-            }
-        }
     }
     RestoreDC(dc, saved);
 }
