@@ -33,7 +33,12 @@ pub(super) const GROUP_COLS: usize = 4;
 pub(super) const GROUP_CARD_W: i32 = 400;
 pub(super) const GROUP_TITLE_H: i32 = 48;
 pub(super) const GROUP_ANIM_MS: f32 = 140.0;
-pub(super) const TILE_GLIDE_MS: f32 = 150.0;
+pub(super) const TILE_GLIDE_MS: f32 = 200.0;
+
+pub(super) fn ease_out_cubic(t: f32) -> f32 {
+    let u = 1.0 - t.clamp(0.0, 1.0);
+    1.0 - u * u * u
+}
 
 #[derive(Clone)]
 pub(super) enum StartNode {
@@ -712,7 +717,7 @@ pub(super) unsafe fn activate_pin_item(w: i32, idx: usize) -> bool {
         }
         Some(crate::start_pins::StartItem::Group { .. }) => {
             let from = pin_tile_rect(w, idx).unwrap_or_else(|| r(w / 2 - 44, list_y(), w / 2 + 44, list_y() + PIN_H));
-            OPEN_PIN_GROUP.set(Some(OpenPinGroup { idx, from, t0: now_ms() }));
+            OPEN_PIN_GROUP.set(Some(OpenPinGroup { idx, from, t0: std::time::Instant::now() }));
             GROUP_RENAME.set(None);
             false
         }
@@ -818,27 +823,27 @@ pub(super) fn group_member_glide_key(path: &str) -> String {
     format!("m:{}", path.to_lowercase())
 }
 
-fn tile_glide_current(key: &str, now: u64) -> (f32, f32) {
+fn tile_glide_current(key: &str, now: std::time::Instant) -> (f32, f32) {
     TILE_GLIDE.with_borrow(|m| {
         let Some(&(dx, dy, t0)) = m.get(key) else { return (0.0, 0.0) };
-        let elapsed = now.saturating_sub(t0) as f32;
+        let elapsed = now.saturating_duration_since(t0).as_secs_f32() * 1000.0;
         if elapsed >= TILE_GLIDE_MS {
             return (0.0, 0.0);
         }
-        let rem = 1.0 - ease(elapsed / TILE_GLIDE_MS);
+        let rem = 1.0 - ease_out_cubic(elapsed / TILE_GLIDE_MS);
         (dx * rem, dy * rem)
     })
 }
 
-pub(super) fn tile_glide_offset(key: &str, now: u64) -> (i32, i32) {
+pub(super) fn tile_glide_offset(key: &str, now: std::time::Instant) -> (i32, i32) {
     let (off, active) = TILE_GLIDE.with_borrow_mut(|m| {
         let Some(&(dx, dy, t0)) = m.get(key) else { return ((0, 0), false) };
-        let elapsed = now.saturating_sub(t0) as f32;
+        let elapsed = now.saturating_duration_since(t0).as_secs_f32() * 1000.0;
         if elapsed >= TILE_GLIDE_MS {
             m.remove(key);
             return ((0, 0), false);
         }
-        let rem = 1.0 - ease(elapsed / TILE_GLIDE_MS);
+        let rem = 1.0 - ease_out_cubic(elapsed / TILE_GLIDE_MS);
         (((dx * rem).round() as i32, (dy * rem).round() as i32), true)
     });
     if active {
@@ -859,7 +864,7 @@ pub(super) unsafe fn live_pin_drag(d: &mut PinDrag) {
             if to == from {
                 return;
             }
-            let now = now_ms();
+            let now = std::time::Instant::now();
             let sy = SCROLL_Y.get();
             let cw = (w - 24) / GRID_COLS as i32;
             let slot_xy = |idx: usize| -> (i32, i32) {
@@ -923,7 +928,7 @@ pub(super) unsafe fn live_pin_drag(d: &mut PinDrag) {
             if to == member {
                 return;
             }
-            let now = now_ms();
+            let now = std::time::Instant::now();
             let old_pos: Vec<(String, f32, f32)> = match layout.items.get(group) {
                 Some(crate::start_pins::StartItem::Group { apps, .. }) => apps.iter().enumerate().map(|(j, path)| {
                     let key = group_member_glide_key(path);

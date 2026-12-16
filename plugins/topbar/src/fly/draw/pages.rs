@@ -693,7 +693,7 @@ pub(super) unsafe fn paint_start(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
         }
     }
 
-    let now = now_ms();
+    let now = std::time::Instant::now();
     for node in &layout.nodes {
         match node {
             StartNode::SectionHeader { text: heading, top, bottom } => {
@@ -860,9 +860,9 @@ unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32
     let Some((og, gname, members)) = open_group_snapshot() else { return };
     let over = OVER.get();
     let drag_on = active_drag.is_some();
-    let now = now_ms();
-    let raw_t = (now.saturating_sub(og.t0) as f32 / GROUP_ANIM_MS).clamp(0.0, 1.0);
-    let p = ease(raw_t);
+    let now = std::time::Instant::now();
+    let raw_t = (now.saturating_duration_since(og.t0).as_secs_f32() * 1000.0 / GROUP_ANIM_MS).clamp(0.0, 1.0);
+    let p = ease_out_cubic(raw_t);
     if raw_t < 1.0 {
         BUSY.set(true);
     }

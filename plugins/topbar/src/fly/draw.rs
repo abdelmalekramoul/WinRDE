@@ -113,7 +113,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     DeleteObject(bmp);
     DeleteDC(dc);
     if BUSY.get() {
-        SetTimer(hw, 2, 16, None); // next animation frame
+        SetTimer(hw, 2, 10, None); // next animation frame (~64 FPS on Windows 15.6ms tick)
     } else {
         KillTimer(hw, 2);
     }

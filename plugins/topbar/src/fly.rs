@@ -72,7 +72,7 @@ enum Act {
 struct OpenPinGroup {
     idx: usize,
     from: RECT,
-    t0: u64,
+    t0: std::time::Instant,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -191,7 +191,7 @@ thread_local! {
     static OPEN_PIN_GROUP: Cell<Option<OpenPinGroup>> = const { Cell::new(None) };
     static GROUP_RENAME: RefCell<Option<String>> = const { RefCell::new(None) };
     static PIN_DRAG: Cell<Option<PinDrag>> = const { Cell::new(None) };
-    static TILE_GLIDE: RefCell<HashMap<String, (f32, f32, u64)>> = RefCell::new(HashMap::new());
+    static TILE_GLIDE: RefCell<HashMap<String, (f32, f32, std::time::Instant)>> = RefCell::new(HashMap::new());
     static OVER: Cell<Option<Act>> = const { Cell::new(None) };
     static DRAG: Cell<u8> = const { Cell::new(0) }; // 0 none, 1 volume slider, 2 brightness slider
     static MENU_X: Cell<i32> = const { Cell::new(0) };
