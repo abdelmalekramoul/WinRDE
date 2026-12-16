@@ -24,7 +24,14 @@ fn adapt(pixels: &mut [u32], bg: u32, text: u32) -> bool {
     let mut ink = 0;
     let mut lost = 0;
     for &p in pixels.iter() {
-        if p >> 24 >= 96 {
+        let a = p >> 24;
+        if a >= 32 {
+            let (r, g, b) = ((p >> 16) & 255, (p >> 8) & 255, p & 255);
+            if (r.max(g).max(b) - r.min(g).min(b)) * 255 > a * 24 {
+                return false; // a coloured logo: leave the whole icon as it is
+            }
+        }
+        if a >= 96 {
             ink += 1;
             if faint(p) { lost += 1; }
         }
@@ -69,6 +76,10 @@ unsafe fn variant(icon: HICON, size: i32, bg: u32, text: u32) -> Variant {
 
 pub(super) unsafe fn draw(dc: HDC, x: i32, y: i32, icon: HICON, size: i32) {
     if icon.is_null() || size <= 0 { return; }
+    if opt(Opt::NoIconContrast) != 0 {
+        DrawIconEx(dc, x, y, icon, size, size, 0, null_mut(), DI_NORMAL);
+        return;
+    }
     let p = pal();
     let alt = ICONS.with_borrow_mut(|cache| {
         let key = (icon as usize, size, p.bg, p.text);
@@ -87,8 +98,9 @@ mod tests {
         assert!(adapt(&mut white, 0xffffff, 0x302010));
         assert_eq!(white, [0xff102030, 0x80081018, 0, 0]);
         assert!(!adapt(&mut white, 0xffffff, 0x302010));
-        assert!(adapt(&mut white, 0x161616, 0xffffff));
-        assert_eq!(white[0], 0xffffffff);
+        let mut dark = [0xff000000, 0x80000000, 0, 0];
+        assert!(adapt(&mut dark, 0x161616, 0xffffff));
+        assert_eq!(dark[0], 0xffffffff);
     }
     #[test]
     fn logos_and_tiles_are_preserved() {
@@ -97,5 +109,18 @@ mod tests {
             assert!(!adapt(&mut logo, 0xffffff, 0));
             assert_eq!(before, logo);
         }
+    }
+    #[test]
+    fn a_coloured_mark_keeps_the_whole_icon() {
+        // mostly dark glyph with a red mark: the old rule recoloured the dark part
+        let mut dark = [0xff000000, 0xff000000, 0xff000000, 0xff000000, 0xffff0000, 0, 0, 0];
+        let before = dark;
+        assert!(!adapt(&mut dark, 0x161616, 0xffffff));
+        assert_eq!(before, dark);
+        // white glyph with a red accent on a light background
+        let mut light = [0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffff0000, 0, 0, 0];
+        let before = light;
+        assert!(!adapt(&mut light, 0xffffff, 0x000000));
+        assert_eq!(before, light);
     }
 }
