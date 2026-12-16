@@ -111,7 +111,7 @@ pub fn cmdline(pid: u32) -> Option<String> {
             if !read(params + 0x70, us.as_mut_ptr().cast(), 16) {
                 return None;
             }
-            let len = u16::from_le_bytes([us[0], us[1]]) as usize;
+            let len = crate::utf16::whole_units(u16::from_le_bytes([us[0], us[1]]) as usize);
             let buf = usize::from_le_bytes(us[8..16].try_into().ok()?);
             let mut w = vec![0u16; len / 2];
             if !read(buf, w.as_mut_ptr().cast(), len) {
