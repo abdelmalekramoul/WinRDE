@@ -12,7 +12,9 @@ pub(crate) fn pick_pin(pins: &[PinKey], claimed: &mut Vec<(usize, String)>, id: 
         return Some(*i);
     }
     if id.is_empty() {
-        return pins.iter().find(|(_, a)| a.is_empty()).map(|(i, _)| *i);
+        // A window without an app id still joins a pin of its exe: the first without one, or the first pin of
+        // its exe when every pin carries one (ZapFast: the shortcut has an app id, its window none; lost in #612)
+        return pins.iter().find(|(_, a)| a.is_empty()).or_else(|| pins.first()).map(|(i, _)| *i);
     }
     // A pin without an AppUserModelID cannot tell web apps apart: it stands for one of them only, and the next
     // different one gets its own button instead of joining it (#508).
@@ -71,6 +73,23 @@ mod tests {
         let mut claimed = Vec::new();
         assert_eq!(pick_pin(&pins, &mut claimed, ""), Some(0));
         assert_eq!(pick_pin(&pins, &mut claimed, ""), Some(0));
+    }
+
+    /// A window without an AppUserModelID joins a pin of its exe that carries one when that is the only pin
+    /// (ZapFast: the shortcut has `me.paolino.zapfast`, its window none).
+    #[test]
+    fn a_window_without_an_app_id_joins_a_pin_with_one() {
+        let pins = [(0, "me.paolino.zapfast")];
+        let mut claimed = Vec::new();
+        assert_eq!(pick_pin(&pins, &mut claimed, ""), Some(0));
+    }
+
+    /// A window without an AppUserModelID still prefers the pin of its exe that has none.
+    #[test]
+    fn a_window_without_an_app_id_prefers_a_pin_without_one() {
+        let pins = [(0, "exact"), (1, "")];
+        let mut claimed = Vec::new();
+        assert_eq!(pick_pin(&pins, &mut claimed, ""), Some(1));
     }
 
     /// A pin that belongs to another app is never taken by a window with an AppUserModelID.
