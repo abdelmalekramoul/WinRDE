@@ -916,9 +916,44 @@ thread_local! {
     static NAVSCROLL: Cell<i32> = const { Cell::new(0) }; // px the pane is scrolled down (many drives, #326)
     static KNOWN_FOLDERS: std::cell::OnceCell<Vec<pins::KnownFolder>> = const { std::cell::OnceCell::new() };
     static PIN_COUNT: Cell<usize> = const { Cell::new(0) };
+    static NAVDRAG: Cell<Option<(usize, i32, bool)>> = const { Cell::new(None) }; // a pin pressed: (its row, y at the press, being dragged)
+    static NAVGAP: Cell<Option<usize>> = const { Cell::new(None) }; // the gap between pins a dragged one would land in
 }
 
 const FIRST_PIN: usize = 2; // after the Quick access heading and Home
+
+fn is_pin(i: usize) -> bool {
+    (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i)
+}
+
+/// The rows were read again (another window changed the pins, a drive came or went): a drag's row index means nothing now.
+fn cancel_nav_drag() {
+    if NAVDRAG.take().is_some() {
+        NAVGAP.set(None);
+        unsafe { ReleaseCapture() };
+    }
+}
+
+/// `x` (client) is over the pane: a pin let go elsewhere goes back where it was.
+unsafe fn in_pane(h: HWND, x: i32) -> bool {
+    let mut cr: RECT = std::mem::zeroed();
+    GetClientRect(h, &mut cr);
+    x >= 0 && x < cr.right
+}
+
+/// The gap between the pins nearest to height `y`: 0 above the first pin, PIN_COUNT below the last.
+fn pin_gap(y: i32) -> usize {
+    let mut top = sc(8) - NAVSCROLL.get();
+    NAV.with_borrow(|n| {
+        let mut gap = 0;
+        for (i, it) in n.iter().enumerate().take(FIRST_PIN + PIN_COUNT.get()) {
+            let hgt = nav_h(it);
+            if is_pin(i) && y >= top + hgt / 2 { gap += 1; }
+            top += hgt;
+        }
+        gap
+    })
+}
 
 fn pin_rows() -> Vec<NavItem> {
     KNOWN_FOLDERS.with(|cell| {
@@ -945,6 +980,10 @@ pub fn save_pin(path: &Path, action: pins::Action) -> std::io::Result<()> {
     KNOWN_FOLDERS.with(|cell| pins::edit(path, action, cell.get_or_init(pins::known_folders)))
 }
 
+pub fn save_pin_place(path: &Path, to: usize) -> std::io::Result<()> {
+    KNOWN_FOLDERS.with(|cell| pins::move_to(path, to, cell.get_or_init(pins::known_folders)))
+}
+
 /// Update pins without rescanning the drives and portable devices.
 pub fn nav_refresh_pins() {
     if NAVWND.get() == 0 { return; }
@@ -958,6 +997,7 @@ pub fn nav_refresh_pins() {
         true
     });
     if changed {
+        cancel_nav_drag();
         NAVHOT.set(-1);
         unsafe { nav_scroll(NAVWND.get() as HWND, 0); }
         nav_dirty();
@@ -967,7 +1007,7 @@ pub fn nav_refresh_pins() {
 /// Reads the drives again: one was plugged in or removed (#186).
 pub fn nav_refresh() {
     let h = NAVWND.get() as HWND;
-    if !h.is_null() { nav_init(h); nav_dirty(); }
+    if !h.is_null() { cancel_nav_drag(); nav_init(h); nav_dirty(); }
 }
 
 pub fn nav_window() -> isize { NAVWND.get() }
@@ -1156,7 +1196,11 @@ unsafe fn paint_nav(hwnd: HWND) {
     let of = SelectObject(dc, f_txt);
     // where we are = the deepest item that contains the current folder
     let cur = ST.with(|c| c.try_borrow().ok().map(|s| s.dir.to_string_lossy().to_lowercase())).unwrap_or_default();
-    let hot = NAVHOT.get();
+    let dragged = NAVDRAG.get().filter(|d| d.2).map(|d| d.0);
+    let hot = dragged.map_or(NAVHOT.get(), |d| d as i32); // the dragged pin stays lit
+    // where a dragged pin would land: a line in that gap
+    let gap = NAVGAP.get().filter(|_| dragged.is_some());
+    let gap_line = |dc: HDC, y: i32| fill(dc, rc(sc(24), y - sc(1), cr.right - sc(24), y + sc(1)), pal().accent, sc(1));
     NAV.with_borrow(|n| {
         let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && cur.starts_with(&it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| it.path.as_os_str().len()).map(|(i, _)| i);
         let mut y = sc(8) - NAVSCROLL.get();
@@ -1189,6 +1233,8 @@ unsafe fn paint_nav(hwnd: HWND) {
                 let gb = |b: u64| b as f64 / 1_073_741_824.0;
                 text(dc, &tf!("Свободно {} ГБ из {} ГБ", "{} GB free of {} GB", ja: "空き {} GB / {} GB", pt: "{} GB livres de {} GB", zh: "可用 {} GB，共 {} GB", es: "{} GB libres de {} GB", de: "{} GB frei von {} GB", fr: "{} Go libres sur {} Go", tr: "{} GB boş / {} GB", tw: "可用 {} GB，共 {} GB", format!("{:.0}", gb(free)), format!("{:.0}", gb(total))), rc(bar.left, bar.bottom + sc(1), r.right - sc(8), y + hgt - sc(2)), pal().dim, DT_LEFT);
             }
+            if is_pin(i) && gap == Some(i - FIRST_PIN) { gap_line(dc, y); }
+            if is_pin(i) && gap == Some(i + 1 - FIRST_PIN) && !is_pin(i + 1) { gap_line(dc, y + hgt); } // below the last pin
             y += hgt;
         }
     });
@@ -1214,10 +1260,47 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if NAVHOT.replace(k) != k { InvalidateRect(h, ptr::null(), 0); }
+            // a pressed pin that moves past the drag distance is being dragged to another place in the list
+            if let Some((i, y0, moving)) = NAVDRAG.get() {
+                if moving || (y - y0).abs() >= GetSystemMetrics(SM_CYDRAG) {
+                    NAVDRAG.set(Some((i, y0, true)));
+                    let gap = in_pane(h, (lp & 0xFFFF) as i16 as i32).then(|| pin_gap(y)); // off the pane: no gap, a release there cancels
+                    if NAVGAP.replace(gap) != gap || !moving { InvalidateRect(h, ptr::null(), 0); }
+                }
+            }
+        }
+        WM_LBUTTONUP => {
+            if let Some((i, _, moving)) = NAVDRAG.take() {
+                let gap = NAVGAP.take().filter(|_| in_pane(h, (lp & 0xFFFF) as i16 as i32));
+                ReleaseCapture();
+                InvalidateRect(h, ptr::null(), 0);
+                if !moving {
+                    // a click: the pin opens, as other rows do on the press
+                    if nav_hit(y) == Some(i) { PostMessageW(GetParent(h), WM_UI, 20, i as isize); }
+                } else if let (Some(gap), Some(path)) = (gap, nav_path(i)) {
+                    let (from, to) = (i - FIRST_PIN, pins::drop_place(i - FIRST_PIN, gap));
+                    if to != from { crate::move_pin(GetParent(h), &path, to); }
+                }
+            }
+        }
+        // the capture went elsewhere (Alt+Tab, a popup): the drag is called off
+        WM_CAPTURECHANGED if NAVDRAG.get().is_some() => {
+            NAVDRAG.set(None);
+            NAVGAP.set(None);
+            InvalidateRect(h, ptr::null(), 0);
         }
         WM_MOUSELEAVE => { NAVHOT.set(-1); InvalidateRect(h, ptr::null(), 0); }
         // one wheel notch (120) = two rows
-        WM_MOUSEWHEEL => nav_scroll(h, -i32::from((wp >> 16) as u16 as i16) * sc(NAV_ROW * 2) / 120),
+        WM_MOUSEWHEEL => {
+            nav_scroll(h, -i32::from((wp >> 16) as u16 as i16) * sc(NAV_ROW * 2) / 120);
+            if NAVDRAG.get().is_some_and(|d| d.2) {
+                // the rows moved under a dragged pin: its gap follows (the wheel gives screen coordinates)
+                let mut pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y };
+                ScreenToClient(h, &mut pt);
+                NAVGAP.set(in_pane(h, pt.x).then(|| pin_gap(pt.y)));
+                InvalidateRect(h, ptr::null(), 0);
+            }
+        }
         WM_RBUTTONUP => {
             if let Some((i, path)) = nav_at(y).filter(|(_, p)| p.as_os_str() != MAPDRIVE) {
                 let mut at = POINT { x: (lp & 0xFFFF) as i16 as i32, y };
@@ -1229,7 +1312,13 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             if let Some(i) = nav_hit(y) {
                 PRESS.set((5000 + i as i32, now()));
                 InvalidateRect(h, ptr::null(), 0);
-                PostMessageW(GetParent(h), WM_UI, 20, i as isize);
+                if is_pin(i) && PIN_COUNT.get() > 1 {
+                    // a pin can be dragged to another place: it opens on the release unless it moved
+                    NAVDRAG.set(Some((i, y, false)));
+                    SetCapture(h);
+                } else {
+                    PostMessageW(GetParent(h), WM_UI, 20, i as isize);
+                }
             }
         }
         _ => return DefWindowProcW(h, m, wp, lp),
