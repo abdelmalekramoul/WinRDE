@@ -236,9 +236,15 @@ pub(crate) fn stem_utf16_len(name: &str, is_dir: bool) -> usize {
     }
 }
 
+/// Preselect only the name stem of the label being renamed; the list view sets its own selection after
+/// LVN_BEGINLABELEDIT returns, so post EM_SETSEL instead of sending it now (#682).
+pub(crate) unsafe fn select_rename_stem(edit: HWND, is_dir: bool, name: &str) {
+    PostMessageW(edit, EM_SETSEL, 0, stem_utf16_len(name, is_dir) as isize);
+}
+
 /// Aligns and styles the native SysListView32 rename EDIT control to match list_draw's custom row layout.
 pub unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: bool, name: &str) {
-    PostMessageW(edit, EM_SETSEL, 0, stem_utf16_len(name, is_dir) as isize);
+    select_rename_stem(edit, is_dir, name);
     let (drives, thumbs) = ST.with(|c| c.try_borrow().map_or((false, true), |s| (this_pc(&s.dir) && !searching(), s.thumbs)));
     if thumbs && !drives { return; }
     let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
