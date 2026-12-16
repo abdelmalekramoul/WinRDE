@@ -153,9 +153,7 @@ static READ_TARGET: AtomicIsize = AtomicIsize::new(0);
 const ROWS: usize = 10;
 const WM_APP_ICON: u32 = WM_APP + 20;
 const WM_APP_APPS: u32 = WM_APP + 21;
-const WM_APP_FRAME: u32 = WM_APP + 22;
 static VSYNC_HW: AtomicIsize = AtomicIsize::new(0);
-static VSYNC_PENDING: AtomicBool = AtomicBool::new(false);
 static VSYNC_WAKE: OnceLock<std::sync::Arc<(Mutex<()>, Condvar)>> = OnceLock::new();
 
 fn vsync_loop(wake: &(Mutex<()>, Condvar)) {
@@ -171,8 +169,8 @@ fn vsync_loop(wake: &(Mutex<()>, Condvar)) {
             std::thread::sleep(std::time::Duration::from_millis(8));
         }
         let h = VSYNC_HW.load(Acquire) as HWND;
-        if !h.is_null() && !VSYNC_PENDING.swap(true, Relaxed) && unsafe { PostMessageW(h, WM_APP_FRAME, 0, 0) } == 0 {
-            VSYNC_PENDING.store(false, Relaxed);
+        // InvalidateRect uses low-priority QS_PAINT so mouse/keyboard input is never starved by VSync repaints.
+        if !h.is_null() && unsafe { InvalidateRect(h, null(), 0) } == 0 {
             VSYNC_HW.store(0, Release);
         }
     }
@@ -186,7 +184,6 @@ pub(super) fn vsync_set(hw: HWND, active: bool) {
     }
     let target = hw as isize;
     if VSYNC_HW.swap(target, Release) != target {
-        VSYNC_PENDING.store(false, Relaxed);
         let wake = VSYNC_WAKE.get_or_init(|| {
             let p = std::sync::Arc::new((Mutex::new(()), Condvar::new()));
             let q = p.clone();
@@ -819,7 +816,6 @@ pub fn close() {
         kill_ghost();
         GHOST.set((h, now_ms(), FIN.get()));
         vsync_set(null_mut(), false);
-        VSYNC_PENDING.store(false, Relaxed);
         KillTimer(h, 1);
         SetTimer(h, 3, 15, None);
     }
@@ -1349,22 +1345,6 @@ impl QuickState {
 unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_TIMER && wp == 3 {
         anim_step(hw); // also for the fading-out ghost window
-        return 0;
-    }
-    if msg == WM_APP_FRAME {
-        VSYNC_PENDING.store(false, Relaxed); // always clear even if a ghost window received a late frame
-        if hw == FH.get() && FLY.get().is_some() {
-            if PIN_DRAG.get().is_some_and(|d| d.active) && GetAsyncKeyState(VK_LBUTTON as i32) >= 0 {
-                if let Some(d) = PIN_DRAG.take() {
-                    let mut pt = POINT { x: d.cur.0, y: d.cur.1 };
-                    if GetCursorPos(&mut pt) == 0 || ScreenToClient(hw, &mut pt) == 0 {
-                        pt = POINT { x: d.cur.0, y: d.cur.1 };
-                    }
-                    finish_pin_drag(hw, d, pt.x, pt.y);
-                }
-            }
-            RedrawWindow(hw, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
-        }
         return 0;
     }
     if hw != FH.get() {

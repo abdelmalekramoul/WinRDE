@@ -844,9 +844,7 @@ pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT
                 }),
             };
             if let Some(item) = dragged_item {
-                // Keep DWM VSync driving frames during drag so high-rate WM_MOUSEMOVE never starves WM_PAINT,
-                // and read live cursor position at paint time so the held icon has zero message-queue lag.
-                BUSY.set(true);
+                // Read live cursor position at paint time so the held icon has zero message-queue lag.
                 let mut cur = POINT { x: d.cur.0, y: d.cur.1 };
                 if GetCursorPos(&mut cur) == 0 || ScreenToClient(FH.get(), &mut cur) == 0 {
                     cur = POINT { x: d.cur.0, y: d.cur.1 };
