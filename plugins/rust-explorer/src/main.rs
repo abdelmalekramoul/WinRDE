@@ -1,7 +1,7 @@
 // rust-explorer [path] [--new-window] — file manager window (Explorer replacement).
 // Virtual list (LVS_OWNERDATA, only visible rows are asked for text/icon), system icons, tabs,
 // IFileOperation (recycle bin / undo / elevation prompts), real shell context menu with submenus, OLE drag and drop.
-// Keys: Enter open, Backspace up, F2 rename, Del recycle, Ctrl+C/X/V copy/cut/paste, Ctrl+N new folder,
+// Keys: Enter open, Backspace up, F2 rename, Del recycle, Ctrl+C/X/V copy/cut/paste, Ctrl+Shift+C copy as path, Ctrl+N new folder,
 // Ctrl+T new tab, Ctrl+W close tab/window, Ctrl+Tab switch tabs, Ctrl+M thumbnails, Ctrl+L/F4 address bar,
 // Ctrl+F or "? terms" in the bar = instant search through the rs service, right click / Menu key = shell context menu.
 // Look: topbar's palette, painted tabs / toolbar / address pill and status line (src/ui.rs), dark title bar and list.
@@ -29,6 +29,7 @@ mod shellwin; // registers the window as a shell window: "Show in folder" from o
 mod menu; // the folder's own menu, painted in our colours
 mod preview; // the picture next to the pointer over pictures and videos
 mod power; // the desktop's Alt+F4: shut down, restart, sleep, sign out
+mod pathcopy; // Ctrl+Shift+C "Copy as path": the text on the clipboard
 mod ui; // the look: palette, painted tabs / toolbar / address pill / status line, dark theme
 mod pins;
 mod recycle; // rust-explorer --bin: the Recycle Bin window (restore, delete, empty) without Explorer
@@ -1530,7 +1531,7 @@ mod wall {
 /// Shell integration through COM (windows crate): file operations, context menu, drag and drop.
 mod sh {
     use std::{cell::RefCell, ffi::c_void, os::windows::ffi::OsStrExt, path::PathBuf};
-    use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::{Shell::{Common::ITEMIDLIST, *}, WindowsAndMessaging::*}}};
+    use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::{CloseClipboard, EmptyClipboard, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::{Shell::{Common::ITEMIDLIST, *}, WindowsAndMessaging::*}}};
 
     #[derive(Clone, Copy)]
     pub enum Op { Copy, Move, Delete, Erase } // Delete: into the bin. Erase: for good, the shell asks first
@@ -1761,6 +1762,24 @@ mod sh {
             let med = STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: hg }, pUnkForRelease: std::mem::ManuallyDrop::new(None) };
             data.SetData(&fmt, &med, true)?; // the data object owns the memory from here
             OleSetClipboard(&data)
+        }
+    }
+
+    /// Puts plain text on the clipboard (Ctrl+Shift+C "Copy as path").
+    pub fn clip_set_text(h: *mut c_void, text: &str) -> bool {
+        unsafe {
+            if OpenClipboard(Some(HWND(h))).is_err() { return false; }
+            let _ = EmptyClipboard();
+            let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
+            let Ok(hg) = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2) else { let _ = CloseClipboard(); return false; };
+            let p = GlobalLock(hg);
+            if p.is_null() { let _ = GlobalFree(Some(hg)); let _ = CloseClipboard(); return false; }
+            std::ptr::copy_nonoverlapping(wide.as_ptr(), p as *mut u16, wide.len());
+            let _ = GlobalUnlock(hg);
+            // the clipboard owns the memory once SetClipboardData succeeds
+            if SetClipboardData(13, Some(HANDLE(hg.0))).is_err() { let _ = GlobalFree(Some(hg)); let _ = CloseClipboard(); return false; }
+            let _ = CloseClipboard();
+            true
         }
     }
 
@@ -3167,8 +3186,15 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                                 return 0;
                             }
                             0x5D if !desk() && !paths.is_empty() => item_menu(h, &dir, &paths, None),
-                            0x43 | 0x58 if ctrl && !paths.is_empty() => { // from a zip: real files in the temp folder, and only a copy (nothing can be cut out of an archive)
-                                match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, vk == 0x58 && !in_zip()); } Err(e) => warn(h, &e) }
+                            0x43 | 0x58 if ctrl => {
+                                let action = pathcopy::clip_action(vk, ctrl, shift);
+                                if action.is_none() || paths.is_empty() { return 0; }
+                                match action {
+                                    // Ctrl+Shift+C: the paths as text, like Explorer's "Copy as path" (#615)
+                                    Some(pathcopy::ClipAction::CopyPath) => { sh::clip_set_text(h, &pathcopy::clipboard_text(&paths)); }
+                                    // from a zip: real files in the temp folder, and only a copy (nothing can be cut out of an archive)
+                                    _ => match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, vk == 0x58 && !in_zip()); } Err(e) => warn(h, &e) },
+                                }
                                 return 0;
                             }
                             0x41 if ctrl => { // Ctrl+A: select all (state mask LVIS_SELECTED, item -1 = every row)
