@@ -355,9 +355,10 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 let State { dir, rows, .. } = &mut *st;
                 let r = rows.get_mut(i)?;
                 if r.icon < 0 && !r.hdr { r.icon = icon_of(&dir.join(&r.name), r.dir); }
-                Some((r.name.clone(), r.dir, r.time, r.size, r.icon, r.hdr))
+                let clip = if r.hdr || !clipcue::any() { clipcue::NONE } else { clipcue::state(&dir.join(&r.name)) };
+                Some((r.name.clone(), r.dir, r.time, r.size, r.icon, r.hdr, clip))
             });
-            let Some((name, is_dir, time, size, icon, hdr)) = row else { return CDRF_DODEFAULT as isize };
+            let Some((name, is_dir, time, size, icon, hdr, clip)) = row else { return CDRF_DODEFAULT as isize };
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
             let row_r = rc(0, r.top, cr.right, r.bottom);
@@ -384,7 +385,11 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 _ if hot => mix(listbg(), pal().text, 0.055),
                 _ => listbg(),
             };
-            if bg != listbg() { fill(dc, pill, bg, sc(10)); }
+            if clip == clipcue::COPY {
+                // a copied file waiting to be pasted: a thin accent outline round the row
+                fill(dc, pill, mix(listbg(), pal().accent, 0.55), sc(10));
+                fill(dc, rc(pill.left + 1, pill.top + 1, pill.right - 1, pill.bottom - 1), bg, sc(10) - 2);
+            } else if bg != listbg() { fill(dc, pill, bg, sc(10)); }
             if sel { fill(dc, rc(pill.left, pill.top + sc(8), pill.left + sc(3), pill.bottom - sc(8)), if focus { pal().accent } else { pal().dim }, sc(3)); }
             // columns from the header widths (left of the row = minus the horizontal scroll)
             let cw: Vec<i32> = (0..4).map(|k| SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32).collect();
@@ -392,7 +397,8 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
             let (mut iw, mut ih) = (0, 0);
             ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
-            if icon >= 0 { ImageList_Draw(himl as _, icon, dc, x[0] + sc(16), (r.top + r.bottom - ih) / 2, ILD_TRANSPARENT); }
+            if icon >= 0 && clip == clipcue::CUT { draw_dimmed(himl, icon, dc, x[0] + sc(16), (r.top + r.bottom - ih) / 2, iw, ih); } // a cut file waits half-faded, like in Explorer
+            else if icon >= 0 { ImageList_Draw(himl as _, icon, dc, x[0] + sc(16), (r.top + r.bottom - ih) / 2, ILD_TRANSPARENT); }
             let (f_name, f_det) = list_fonts();
             SetBkMode(dc, TRANSPARENT as i32);
             let of = SelectObject(dc, f_name as HFONT);
@@ -423,6 +429,19 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
         }
         _ => CDRF_DODEFAULT as isize,
     }
+}
+
+/// An image-list icon at about 45 % strength over what is already painted (the row's background).
+unsafe fn draw_dimmed(himl: isize, icon: i32, dc: HDC, x: i32, y: i32, w: i32, h: i32) {
+    let (mdc, bmp) = (CreateCompatibleDC(dc), CreateCompatibleBitmap(dc, w, h));
+    let old = SelectObject(mdc, bmp);
+    BitBlt(mdc, 0, 0, w, h, dc, x, y, SRCCOPY);
+    ImageList_Draw(himl as _, icon, mdc, 0, 0, ILD_TRANSPARENT);
+    let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 115, AlphaFormat: 0 };
+    AlphaBlend(dc, x, y, w, h, mdc, 0, 0, w, h, bf);
+    SelectObject(mdc, old);
+    DeleteObject(bmp);
+    DeleteDC(mdc);
 }
 
 /// Name column takes what the other three leave, so the list never needs a horizontal scrollbar.
