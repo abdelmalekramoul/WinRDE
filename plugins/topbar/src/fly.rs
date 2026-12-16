@@ -1396,6 +1396,15 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         WM_DROPFILES => on_files(hw, wp as HDROP),
         WM_APP_FRAME => {
             VSYNC_PENDING.store(false, Relaxed);
+            if PIN_DRAG.get().is_some_and(|d| d.active) && GetAsyncKeyState(VK_LBUTTON as i32) >= 0 {
+                if let Some(d) = PIN_DRAG.take() {
+                    let mut pt = POINT { x: d.cur.0, y: d.cur.1 };
+                    if GetCursorPos(&mut pt) == 0 || ScreenToClient(hw, &mut pt) == 0 {
+                        pt = POINT { x: d.cur.0, y: d.cur.1 };
+                    }
+                    finish_pin_drag(hw, d, pt.x, pt.y);
+                }
+            }
             RedrawWindow(hw, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
         }
         WM_TIMER => {
@@ -1426,18 +1435,24 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 InvalidateRect(hw, null(), 0);
             }
             if let Some(mut d) = PIN_DRAG.get() {
-                if !d.active && (wp & 1) == 0 /* MK_LBUTTON */ {
+                if (wp & 1) == 0 /* MK_LBUTTON */ {
                     PIN_DRAG.set(None);
+                    if d.active {
+                        finish_pin_drag(hw, d, x, y);
+                    }
                 } else {
                     d.cur = (x, y);
-                    if !d.active && drag_crossed(d.down, d.cur) {
+                    let started = !d.active && drag_crossed(d.down, d.cur);
+                    if started {
                         d.active = true;
-                        SetCapture(hw);
                     }
                     if d.active {
                         live_pin_drag(&mut d);
                     }
                     PIN_DRAG.set(Some(d));
+                    if started {
+                        SetCapture(hw); // after PIN_DRAG.set so synchronous WM_CAPTURECHANGED is never overwritten
+                    }
                     if d.active && VSYNC_HW.load(Acquire) != hw as isize {
                         InvalidateRect(hw, null(), 0);
                     }
