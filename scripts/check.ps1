@@ -7,8 +7,9 @@ $root = Split-Path $PSScriptRoot
 # the installer embeds the plugin exes (build.rs), so it cannot compile with an empty payload\
 if (-not $Package -and -not (Test-Path "$root\payload\*.exe")) { & "$PSScriptRoot\build-plugins.ps1"; if ($LASTEXITCODE) { exit 1 } }
 
-$runs = if ($Package) { , @($root, @('-p', $Package)) } else {
-    @($root, @('--workspace')), @("$root\plugins\rust-search", @()), @("$root\plugins\chrome-rs", @())
+# assigned in each branch: the output of an `if` is unrolled, and one run would become its two parts (path, arguments)
+if ($Package) { $runs = @(, @($root, @('-p', $Package))) } else {
+    $runs = @($root, @('--workspace')), @("$root\plugins\rust-search", @()), @("$root\plugins\chrome-rs", @())
 }
 foreach ($r in $runs) {
     Push-Location $r[0]
