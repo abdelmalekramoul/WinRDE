@@ -36,6 +36,17 @@ pub(super) fn icon_of(p: &PathBuf, dir: bool) -> i32 {
         unsafe { SHGetStockIconInfo(id, SHGSI_SYSICONINDEX, &mut si) };
         return si.iSysImageIndex;
     }
+    // A folder can name its own icon in desktop.ini, which only a lookup of the real folder reads (#629). The
+    // desktop has few folders, so that lookup is paid only there and only when desktop.ini asks for an icon.
+    if dir && super::desk() {
+        let ini = std::fs::read(p.join("desktop.ini")).unwrap_or_default();
+        if super::folder_icon::has_custom_icon(&ini) {
+            let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
+            let flags = SHGFI_SYSICONINDEX | SHGFI_SMALLICON; // no SHGFI_USEFILEATTRIBUTES: the shell reads desktop.ini
+            unsafe { SHGetFileInfoW(w(&p.to_string_lossy()).as_ptr(), 0x10, &mut fi, size_of::<SHFILEINFOW>() as u32, flags) };
+            return fi.iIcon;
+        }
+    }
     let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     // a folder customized by desktop.ini is marked read-only or system: only those need the disk (#629)
     let custom = dir && {
