@@ -1037,6 +1037,7 @@ pub fn toggle(k: Kind) {
     // WS_EX_NOACTIVATE, so the click that closes the panel never comes back as a second toggle of its own.
     close();
     unsafe {
+        kill_ghost();
         HV.with_borrow_mut(|m| m.retain(|k, _| *k < 1_000_000)); // flyout keys are >= 1_000_000: no stale glow from the last panel
         CTX.set(None);
         QUERY.set(String::new());
@@ -1542,9 +1543,11 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     slide(a, x, rc);
                 }
             }
-            if !PIN_DRAG.get().is_some_and(|d| d.active) {
+            if DRAG.get() != 0 {
+                InvalidateRect(hw, null(), 0);
+            } else if !PIN_DRAG.get().is_some_and(|d| d.active) && now_ms().saturating_sub(T0.get()) >= 220 {
                 let o = act_at(k, x, y).map(|a| a.1);
-                if OVER.replace(o) != o || DRAG.get() != 0 {
+                if OVER.replace(o) != o {
                     InvalidateRect(hw, null(), 0);
                 }
             }

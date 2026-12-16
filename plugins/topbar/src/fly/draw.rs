@@ -83,18 +83,6 @@ thread_local! {
 
 pub(super) unsafe fn clear_paint_cache() {
     clear_drag_bg();
-    let (dc, bmp, old, _, _) = FLY_BUF.replace((null_mut(), null_mut(), null_mut(), 0, 0));
-    if !dc.is_null() {
-        SelectObject(dc, old);
-        DeleteObject(bmp);
-        DeleteDC(dc);
-    }
-    let (_, fonts) = FLY_FONTS.replace((0, [null_mut(); 10]));
-    for f in fonts {
-        if !f.is_null() {
-            DeleteObject(f);
-        }
-    }
 }
 
 unsafe fn backbuffer(wdc: HDC, w: i32, h: i32) -> HDC {
