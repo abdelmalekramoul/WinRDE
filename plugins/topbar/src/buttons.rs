@@ -432,6 +432,7 @@ pub(super) fn layout(w: i32) -> Layout {
         let right_limit = right_edge - row_w;
         let centered = (w - row_w) / 2;
         let x0 = if i18n::style::align_left() { left_min } else { centered }.min(right_limit).max(left_min);
+        let edge = x0 == left_min;
         let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
         let mut btn_x = Vec::with_capacity(labeled.len());
         let mut btn_w = Vec::with_capacity(labeled.len());
@@ -446,7 +447,7 @@ pub(super) fn layout(w: i32) -> Layout {
             btn_w.push(w_i);
             cur += w_i + gap;
         }
-        return Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, btn_x, btn_w };
+        return Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, btn_x, btn_w, edge };
     }
     // A Win 11 taskbar button has one fixed width: the icon plus the same air on both sides. Deriving it from "whatever is
     // left" made the whole row breathe with the tray, the clock and the widgets, so one digit more in "CPU 100%" shrank
@@ -466,7 +467,7 @@ pub(super) fn layout(w: i32) -> Layout {
     let gear_x = if sl { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
     let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
     let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
-    Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, btn_x: Vec::new(), btn_w: Vec::new() }
+    Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }
 }
 
 pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
@@ -485,6 +486,13 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     } else if gear && x < l.gear_x + sc(GEAR_X.1) {
         return GEAR;
     }
+    // Start pinned left and the gear already reach the corner. Without them the row's first button takes the padding
+    // before it when the row starts at the bar's start and the bar at the screen's edge: the corner pixel opens it (#675)
+    let corner = x >= 0 && !sl && !gear && l.edge && { // x < 0: a captured drag that left the bar, not the corner
+        let (bx, by) = bar_pos();
+        if vert() { by <= 0 } else { bx <= 0 }
+    };
+    let first = || slot_key(0, lead_keys(), opt(Opt::StartFirst) != 0, sl);
     if x >= l.clock.1 {
         return SHOWDESK;
     }
@@ -510,7 +518,7 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         let lead_n = l.lead + i32::from(!sl);
         let d = x - l.x0;
         if d < 0 {
-            return NONE;
+            return if corner { first() } else { NONE };
         }
         let slot = d / (l.bw + l.gap);
         if slot < lead_n {
@@ -526,5 +534,5 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     }
     let n = primary_n() as i32 + l.lead - i32::from(sl);
     let (d, i) = (x - l.x0, (x - l.x0) / (l.bw + l.gap));
-    if d < 0 || d % (l.bw + l.gap) >= l.bw || i >= n { NONE } else { slot_key(i, lead_keys(), opt(Opt::StartFirst) != 0, sl) }
+    if d < 0 && corner && n > 0 { first() } else if d < 0 || d % (l.bw + l.gap) >= l.bw || i >= n { NONE } else { slot_key(i, lead_keys(), opt(Opt::StartFirst) != 0, sl) }
 }

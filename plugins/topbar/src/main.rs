@@ -397,6 +397,7 @@ struct Layout {
     clock: (i32, i32),
     btn_x: Vec<i32>,
     btn_w: Vec<i32>,
+    edge: bool, // the row starts at the bar's start end: the first button sits next to the screen edge
 }
 
 impl Layout {
