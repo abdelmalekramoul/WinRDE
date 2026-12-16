@@ -236,6 +236,11 @@ pub(crate) fn stem_utf16_len(name: &str, is_dir: bool) -> usize {
     }
 }
 
+/// True when `name` cannot be a file name: \ / : * ? " < > | or a control character (a rename to it is refused with an explanation, #683).
+pub(crate) fn has_invalid_name_chars(name: &str) -> bool {
+    name.chars().any(|c| c.is_control() || matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+}
+
 /// Aligns and styles the native SysListView32 rename EDIT control to match list_draw's custom row layout.
 pub unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: bool, name: &str) {
     PostMessageW(edit, EM_SETSEL, 0, stem_utf16_len(name, is_dir) as isize);
@@ -1251,7 +1256,7 @@ mod nav_tests {
 
 #[cfg(test)]
 mod rename_tests {
-    use super::stem_utf16_len;
+    use super::{has_invalid_name_chars, stem_utf16_len};
 
     #[test]
     fn selects_stem_for_files_and_full_name_for_dirs_and_dotfiles() {
@@ -1261,5 +1266,15 @@ mod rename_tests {
         assert_eq!(stem_utf16_len("README", false), 6);
         assert_eq!(stem_utf16_len("v0.8.3", true), 6);
         assert_eq!(stem_utf16_len("新建文档.txt", false), 4);
+    }
+
+    #[test]
+    fn refuses_windows_reserved_name_characters() {
+        for bad in ["a\\b", "a/b", "a:b", "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b", "a\tb", "a\u{1f}b"] {
+            assert!(has_invalid_name_chars(bad), "{bad:?}");
+        }
+        assert!(!has_invalid_name_chars("a file (copy) [1].txt"));
+        assert!(!has_invalid_name_chars("新建文档.txt"));
+        assert!(!has_invalid_name_chars(""));
     }
 }

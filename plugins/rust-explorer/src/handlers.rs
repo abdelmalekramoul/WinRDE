@@ -6,6 +6,8 @@ use super::*;
 
 pub(super) static TX: std::sync::OnceLock<std::sync::mpsc::Sender<(u32, usize, PathBuf)>> = std::sync::OnceLock::new();
 
+thread_local! { static RETRY: std::cell::RefCell<Option<(usize, String, String)>> = const { std::cell::RefCell::new(None) }; } // a rename refused for bad characters: (row, name it was for, typed text) to reopen the editor on (#683)
+
 pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         ui::set_dpi(GetDpiForWindow(h));
         let inst = GetModuleHandleW(ptr::null());
@@ -111,6 +113,17 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             _ => {}
         }
         0
+}
+
+/// A rename typed with bad characters was refused: say why (as Explorer does), then reopen the editor on the same row;
+/// LVN_BEGINLABELEDIT puts the typed text back and selects it (#683).
+pub(super) unsafe fn retry_rename(h: HWND) {
+    let Some((i, _, _)) = RETRY.with_borrow(|r| r.clone()) else { return };
+    warn(h, t!("Имя файла не может содержать ни один из следующих символов:\n\\ / : * ? \" < > |", "A file name can't contain any of the following characters:\n\\ / : * ? \" < > |", ja: "ファイル名に次の文字を含めることはできません:\n\\ / : * ? \" < > |", pt: "Um nome de arquivo não pode conter nenhum dos seguintes caracteres:\n\\ / : * ? \" < > |", zh: "文件名不能包含以下任何字符:\n\\ / : * ? \" < > |", es: "Un nombre de archivo no puede contener ninguno de los siguientes caracteres:\n\\ / : * ? \" < > |", de: "Ein Dateiname darf keines der folgenden Zeichen enthalten:\n\\ / : * ? \" < > |", fr: "Un nom de fichier ne peut contenir aucun des caractères suivants :\n\\ / : * ? \" < > |", tr: "Dosya adı aşağıdaki karakterlerden hiçbirini içeremez:\n\\ / : * ? \" < > |", tw: "檔案名稱不能包含以下任何字元:\n\\ / : * ? \" < > |"));
+    let list = ST.with_borrow(|st| st.list);
+    SetFocus(list);
+    put(list, LVM_EDITLABELW, i, 0); // LVN_BEGINLABELEDIT consumes RETRY and restores the text
+    RETRY.with_borrow_mut(|r| *r = None); // still there: the editor never opened, do not restore it on a later rename
 }
 
 pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
@@ -329,12 +342,20 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 let idx = usize::try_from((*(lp as *const NMLVDISPINFOW)).item.iItem).ok();
                 let row = idx.and_then(|i| ST.with_borrow(|st| st.rows.get(i).map(|r| (r.hdr, r.dir, r.name.clone()))));
                 if row.as_ref().is_some_and(|(hdr, _, name)| *hdr || name == BIN) { return 1; } // a heading or the Recycle Bin cannot be renamed
+                let orig = row.as_ref().map(|r| r.2.clone());
                 let e = SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) as HWND;
                 if e != 0 as HWND {
                     LABEL_OLD.store(SetWindowLongPtrW(e, GWLP_WNDPROC, label_proc as *const () as isize), std::sync::atomic::Ordering::Relaxed);
                     if !desk() {
                         if let (Some(i), Some((_, is_dir, name))) = (idx, row) {
                             ui::begin_rename(list, e, i, is_dir, &name);
+                        }
+                    }
+                    if let Some((at, for_name, typed)) = RETRY.with_borrow_mut(|r| r.take()) {
+                        if idx == Some(at) && orig.as_deref() == Some(for_name.as_str()) {
+                            // a refused rename reopening (#683): the typed text back in, selected to fix; posted so it lands after begin_rename's own selection
+                            SetWindowTextW(e, w(&typed).as_ptr());
+                            PostMessageW(e, EM_SETSEL, 0, -1);
                         }
                     }
                 }
@@ -345,8 +366,16 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 let it = &(*(lp as *const NMLVDISPINFOW)).item;
                 if !it.pszText.is_null() {
                     let new = wstr(it.pszText);
-                    // reject separators so a rename can never move the item
-                    if !new.is_empty() && !new.contains(['\\', '/', ':']) {
+                    if !new.is_empty() && ui::has_invalid_name_chars(&new) {
+                        // refused (#683): returning FALSE ends this editor, so retry_rename reopens it on the typed text with an explanation; separators alone would also move the item
+                        if let Ok(i) = usize::try_from(it.iItem) {
+                            let orig = ST.with_borrow(|st| st.rows.get(i).map(|r| r.name.clone()));
+                            if let Some(orig) = orig {
+                                RETRY.with_borrow_mut(|r| *r = Some((i, orig, new)));
+                                PostMessageW(h, WM_RETRY, 0, 0);
+                            }
+                        }
+                    } else if !new.is_empty() {
                         let from = ST.with_borrow(|st| usize::try_from(it.iItem).ok().and_then(|i| st.rows.get(i)).map(|r| st.dir.join(&r.name)));
                         if let Some(from) = from { let _ = sh::rename(h as _, &from, &new); } // the shell reports failures itself
                         PostMessageW(h, WM_APP, 0, 0); // reload after the edit control is gone
