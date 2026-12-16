@@ -84,11 +84,8 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     BUSY.set(false);
     let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, cr.right, cr.bottom));
     let old = SelectObject(dc, bmp);
-    // Plain GDI FillRect for the window interior (window region already clips corners) + 1px GDI+ hairline stroke.
-    fill(dc, cr, pal().bg, 0);
-    let edge_c = if style().light() { mix(pal().bg, pal().dim, 0.3) } else { mix(pal().bg, pal().text, 0.12) };
-    let edge_rgb = (edge_c & 255) << 16 | (edge_c & 0xFF00) | (edge_c >> 16 & 255);
-    fill_outline_alpha(dc, RECT { left: 0, top: 0, right: cr.right - 1, bottom: cr.bottom - 1 }, 0, 0xFF00_0000 | edge_rgb, 1.0, sc(16));
+    fill(dc, cr, if style().light() { mix(pal().bg, pal().dim, 0.3) } else { mix(pal().bg, pal().text, 0.12) }, sc(16));
+    fill(dc, inset(cr, 1), pal().bg, sc(16));
     winrust_common::style::backdrop(dc, inset(cr, 1), sc(100) as f32 / 100.0);
     SetBkMode(dc, TRANSPARENT as i32);
     let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
@@ -116,10 +113,5 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     DeleteObject(bmp);
     DeleteDC(dc);
     vsync_set(hw, BUSY.get());
-    if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) {
-        SetTimer(hw, 7, 530, None);
-    } else {
-        KillTimer(hw, 7);
-    }
     EndPaint(hw, &ps);
 }

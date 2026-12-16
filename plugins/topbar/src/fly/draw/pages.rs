@@ -870,17 +870,8 @@ unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32
     if raw_t < 1.0 {
         BUSY.set(true);
     }
-    let dim_a = (p * if style().light() { 70.0 } else { 145.0 }).clamp(0.0, 255.0) as u8;
-    if dim_a > 0 {
-        let one = CreateCompatibleDC(dc);
-        let black = CreateCompatibleBitmap(dc, 1, 1);
-        let ob = SelectObject(one, black);
-        PatBlt(one, 0, 0, 1, 1, BLACKNESS);
-        AlphaBlend(dc, 0, 0, sc(w), sc(h), one, 0, 0, 1, 1, BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: dim_a, AlphaFormat: 0 });
-        SelectObject(one, ob);
-        DeleteObject(black);
-        DeleteDC(one);
-    }
+    let dim_a = (p * if style().light() { 70.0 } else { 145.0 }) as u32;
+    fill_alpha(dc, r(1, 1, w - 1, h - 1), dim_a << 24, sc(16));
     let target = group_card_rect(w, h, members.len());
     let cur = lerp_rect(og.from, target, p);
     surface(dc, cur, card, sc(16));
@@ -932,6 +923,7 @@ unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32
             let caret_x = (tx + pre_rc.right).min(inner.right - sc(2));
             fill(dc, RECT { left: caret_x, top: title_rc.top + sc(6), right: caret_x + sc(2).max(1), bottom: title_rc.bottom - sc(6) }, pal().accent, 0);
         }
+        BUSY.set(true);
     } else {
         glow(dc, title_rc.top * 4096 + title_rc.left + 1_000_000, !drag_on && over == Some(Act::PinGroupTitle), title_rc, card, mix(card, pal().text, 0.06), sc(8));
         SelectObject(dc, f_title);
