@@ -20,6 +20,7 @@ pub mod journal;
 pub mod launch;
 pub mod mem;
 pub mod mft;
+pub mod mft_runs;
 pub mod mods;
 pub mod place;
 pub mod power;
