@@ -884,6 +884,12 @@ unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32
     let title_rc = group_title_rect(target);
     let rename = GROUP_RENAME.with_borrow(|r| r.clone());
     if let Some(ren) = rename {
+        fill(dc, title_rc, mix(card, pal().text, 0.06), sc(8));
+        let line_h = sc(2).max(2);
+        let us = SaveDC(dc);
+        IntersectClipRect(dc, title_rc.left, title_rc.bottom - line_h, title_rc.right, title_rc.bottom);
+        fill(dc, title_rc, pal().accent, sc(8));
+        RestoreDC(dc, us);
         SelectObject(dc, f_title);
         let inner = RECT { left: title_rc.left + sc(10), right: title_rc.right - sc(10), ..title_rc };
         let mut full_rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
@@ -917,8 +923,6 @@ unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32
             let caret_x = (tx + pre_rc.right).min(inner.right - sc(2));
             fill(dc, RECT { left: caret_x, top: title_rc.top + sc(6), right: caret_x + sc(2).max(1), bottom: title_rc.bottom - sc(6) }, pal().accent, 0);
         }
-        let line_h = sc(2).max(2);
-        fill(dc, RECT { left: title_rc.left + sc(8), top: title_rc.bottom - line_h, right: title_rc.right - sc(8), bottom: title_rc.bottom }, pal().accent, line_h);
         BUSY.set(true);
     } else {
         glow(dc, title_rc.top * 4096 + title_rc.left + 1_000_000, !drag_on && over == Some(Act::PinGroupTitle), title_rc, card, mix(card, pal().text, 0.06), sc(8));
