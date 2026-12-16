@@ -1384,18 +1384,22 @@ mod tests {
     }
 
     #[test]
-    fn flyout_fits_its_hint_and_collapses_empty_row() {
-        // 0 icons: compact single-line height (no blank 38 px icon row above "No more icons") and wide enough for the hint
-        let (cols, w, h) = super::fly_dimensions(0, 96, 38, 8, 26, 10);
-        assert_eq!((cols, w, h), (1, 116, 34));
+    fn flyout_width_follows_the_grid_and_wraps_its_hint() {
+        // 0 icons: no blank 38 px icon row above "No more icons"; the minimum three cells (3 * 38 + 16) set the width
+        let (cols, w, h) = super::fly_dimensions(0, 20, 38, 8);
+        assert_eq!((cols, w, h), (1, 130, 28));
 
-        // 1 icon: wide enough for "Middle click or Ctrl+click: move to the bar" instead of clipping to "Mid..."
-        let (cols, w, h) = super::fly_dimensions(1, 220, 38, 8, 26, 10);
-        assert_eq!((cols, w, h), (1, 240, 80));
+        // 1 icon: still three cells wide, not the hint's old single-line width; the hint band is the wrapped height, so the panel grows downward instead (#677)
+        let (cols, w, h) = super::fly_dimensions(1, 36, 38, 8);
+        assert_eq!((cols, w, h), (1, 130, 90));
 
-        // 7 icons: 6 columns x 2 rows; grid width (6 * 38 + 16 = 244) wins when wider than the hint
-        let (cols, w, h) = super::fly_dimensions(7, 200, 38, 8, 26, 10);
-        assert_eq!((cols, w, h), (6, 244, 118));
+        // 2 icons: same width as one (the three-cell minimum), the height follows the single row
+        let (cols, w, h) = super::fly_dimensions(2, 20, 38, 8);
+        assert_eq!((cols, w, h), (2, 130, 74));
+
+        // 7 icons: 6 columns x 2 rows; the grid width (6 * 38 + 16 = 244) is the width now
+        let (cols, w, h) = super::fly_dimensions(7, 20, 38, 8);
+        assert_eq!((cols, w, h), (6, 244, 112));
     }
 
     #[test]
