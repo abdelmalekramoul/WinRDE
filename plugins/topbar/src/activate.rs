@@ -114,7 +114,30 @@ pub(super) unsafe fn msix_app_id(lnk: &str) -> Option<String> {
 }
 
 /// Starts a Store app by its app id. false = it did not start (the caller falls back to explorer).
+/// A packaged desktop app runs with the rights of whoever activates it, so from the elevated bar it ran as admin: new Teams
+/// then shows only "We've run into an issue" (its WebView2 fails with 0x80070490). The elevated bar therefore hands the
+/// call to a copy of itself that has the desktop user's normal token (`--activate`).
 pub(super) unsafe fn activate_app(aumid: &str) -> bool {
+    if winrust_common::proc::elevated() && std::env::current_exe().is_ok_and(|me| winrust_common::launch::executable_args(&me, &[ACTIVATE_ARG, aumid])) {
+        return true;
+    }
+    activate_app_here(aumid)
+}
+
+/// `topbar --activate <app id>`: see `activate_app`.
+pub(super) const ACTIVATE_ARG: &str = "--activate";
+
+/// What the `--activate` copy does: start the app with the rights it has itself, never handing on again (a "basic user"
+/// token from `runas /trustlevel` still calls itself elevated). Explorer is the fallback, as it is for the bar.
+pub(super) unsafe fn activate_as_this_user(aumid: &str) {
+    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    AllowSetForegroundWindow(u32::MAX); // ASFW_ANY: the app may come to the front
+    if !activate_app_here(aumid) {
+        let _ = Command::new("explorer.exe").arg(format!(r"shell:AppsFolder\{aumid}")).spawn();
+    }
+}
+
+unsafe fn activate_app_here(aumid: &str) -> bool {
     use windows::Win32::UI::Shell::{ACTIVATEOPTIONS, ApplicationActivationManager, IApplicationActivationManager};
     CoCreateInstance::<_, IApplicationActivationManager>(&ApplicationActivationManager, None, CLSCTX_ALL)
         .and_then(|m| m.ActivateApplication(PCWSTR(wide(aumid).as_ptr()), PCWSTR::null(), ACTIVATEOPTIONS(0)))

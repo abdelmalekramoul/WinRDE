@@ -70,7 +70,7 @@ pub fn program(target: &str) -> bool {
 }
 
 /// Starts an executable with arguments using the desktop user's normal token.
-pub(crate) fn executable_args(exe: &Path, args: &[&str]) -> bool {
+pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
     use std::{os::windows::process::CommandExt, process::Stdio};
     if elevated() {
         let mut cmdline = quoted_arg(&exe.to_string_lossy());
@@ -208,5 +208,14 @@ mod tests {
         for p in ["shell:MyComputerFolder", "ms-settings:", "https://example.com", r"C:\Users", "app.lnk", "regedit"] {
             assert!(!is_program(p), "{p} is not a program");
         }
+    }
+
+    #[test]
+    #[ignore = "starts the program in WINRUST_LIVE_START (exe|argument|argument) with the desktop user's token; run from an elevated shell with --ignored"]
+    fn live_starts_a_program_with_the_users_token() {
+        let cmd = std::env::var("WINRUST_LIVE_START").expect("WINRUST_LIVE_START=exe|argument|argument");
+        let mut parts = cmd.split('|');
+        let exe = parts.next().unwrap();
+        assert!(super::executable_args(std::path::Path::new(exe), &parts.collect::<Vec<_>>()));
     }
 }

@@ -975,6 +975,11 @@ fn main() {
             announce(); // a killed bar took its tray icons with it; apps re-register with explorer
             return;
         }
+        // `topbar --activate <app id>`: the elevated bar starts Store apps through a copy with the user's normal rights
+        if let Some(id) = std::env::args().skip_while(|a| a != activate::ACTIVATE_ARG).nth(1) {
+            activate::activate_as_this_user(&id);
+            return;
+        }
         if std::env::args().any(|a| a == "--shot") {
             SetProcessDPIAware();
             let dc = GetDC(null_mut());
