@@ -2,12 +2,44 @@
 use super::*;
 
 pub(super) static WIN_ALONE: AtomicBool = AtomicBool::new(false);
-use std::sync::atomic::{AtomicU32, AtomicUsize};
+use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, AtomicUsize};
 
+const PROBE_TAG: usize = 0x5752_5442;
 static TILE_KEY_DOWN: AtomicBool = AtomicBool::new(false);
-static WIN_DOWN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0); // LWin 1, RWin 2, from every event the hook sees
+static WIN_DOWN: AtomicU8 = AtomicU8::new(0); // LWin 1, RWin 2, from every event the hook sees
+static SWALLOWED_WIN: AtomicU8 = AtomicU8::new(0); // LWin 1, RWin 2 swallowed at key-down when SendInput was blocked
+static CHORD_NEEDS_E8: AtomicBool = AtomicBool::new(false);
+static SUPPRESS_STOCK_START_UNTIL: AtomicU64 = AtomicU64::new(0);
 static WIN_HELD: AtomicU32 = AtomicU32::new(0); // Win+key still down: auto-repeat must not re-fire the action
 static PREV_DESKTOP: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+fn arm_suppress(now: u64, sent: bool, fullscreen: bool) -> u64 {
+    if !sent || fullscreen { now.saturating_add(1200) } else { 0 }
+}
+
+pub(super) unsafe fn suppressing_stock_start() -> bool {
+    now_ms() <= SUPPRESS_STOCK_START_UNTIL.load(Relaxed)
+}
+
+pub(super) unsafe fn is_stock_start(w: HWND) -> bool {
+    !w.is_null() && exe_of(w).to_lowercase().ends_with("\\startmenuexperiencehost.exe")
+}
+
+unsafe fn note_suppress(sent: bool) {
+    let until = arm_suppress(now_ms(), sent, FULLSCREEN.load(Relaxed));
+    if until > 0 {
+        SUPPRESS_STOCK_START_UNTIL.store(until, Relaxed);
+    }
+}
+
+unsafe fn suppress_start() {
+    WIN_ALONE.store(false, Relaxed);
+    let sent = tap_e8(0);
+    if !sent {
+        CHORD_NEEDS_E8.store(true, Relaxed);
+    }
+    note_suppress(sent);
+}
 
 /// The Win keys Windows still holds down although their release already went by.
 fn stuck_win(seen: u8, system: u8) -> u8 {
@@ -109,6 +141,10 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 return 1;
             }
         }
+        // Ignore our own SendInput capability probe so it never clears WIN_ALONE.
+        if k.vkCode == 0xE8 && k.dwExtraInfo == PROBE_TAG {
+            return CallNextHookEx(null_mut(), n, w, l);
+        }
         // 0xE8 means "Win was used"
         if k.vkCode == 0xE8 && down0 {
             WIN_ALONE.store(false, Relaxed);
@@ -137,36 +173,42 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             // Win+Shift+S is our own region clipper (also under Explorer); without explorer nobody opens the screen
             // capture either: PrtSc (when Windows is set to snip with it; otherwise it copies the screen by itself) does it here
             let held = |vk: u16| GetAsyncKeyState(vk as i32) < 0;
+            let held_win = || held(VK_LWIN) || held(VK_RWIN) || WIN_DOWN.load(Relaxed) != 0;
+            if k.vkCode == b'L' as u32 && down0 && SWALLOWED_WIN.load(Relaxed) != 0 {
+                WIN_ALONE.store(false, Relaxed);
+                SWALLOWED_WIN.store(0, Relaxed);
+                WIN_DOWN.store(0, Relaxed);
+                CHORD_NEEDS_E8.store(false, Relaxed);
+                let _ = std::process::Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"]).creation_flags(0x08000000).spawn();
+                return 1;
+            }
             // Ctrl+Alt+T runs the same tiling action as the bar settings window, once per key press.
             if k.vkCode == b'T' as u32 {
                 if !down0 {
                     if TILE_KEY_DOWN.swap(false, Relaxed) { return 1; }
-                } else if held(VK_CONTROL) && held(VK_MENU) && !held(VK_SHIFT) && !held(VK_LWIN) && !held(VK_RWIN) {
+                } else if held(VK_CONTROL) && held(VK_MENU) && !held(VK_SHIFT) && !held_win() {
                     if !TILE_KEY_DOWN.swap(true, Relaxed) {
                         PostMessageW(BAR.load(Relaxed) as HWND, TILE_WINDOWS, 0, 0);
                     }
                     return 1;
                 }
             }
-            let capture = crate::snip::owned(opt(Opt::NoSnip) != 0, EXPLORER_UP.load(Relaxed), k.vkCode, down0, held(VK_LWIN) || held(VK_RWIN), held(VK_SHIFT));
+            let capture = crate::snip::owned(opt(Opt::NoSnip) != 0, EXPLORER_UP.load(Relaxed), k.vkCode, down0, held_win(), held(VK_SHIFT));
             if let Some(capture) = capture {
                 if down0 {
-                    WIN_ALONE.store(false, Relaxed);
                     if capture == crate::snip::Snip::WinShiftS {
-                        // a key between Win down and up, so Windows does not open its Start menu on the release
-                        keybd_event(0xE8, 0, 0, 0);
-                        keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                        suppress_start();
+                    } else {
+                        WIN_ALONE.store(false, Relaxed);
                     }
                     PostMessageW(BAR.load(Relaxed) as HWND, SNIP, (capture == crate::snip::Snip::PrtSc) as usize, 0); // wp 1: PrtSc, 0: Win+Shift+S
                 }
                 return 1;
             }
             // Win+1..9: the n-th app button of the bar (Windows 11 taskbar behaviour)
-            if (0x31..=0x39).contains(&k.vkCode) && (held(VK_LWIN) || held(VK_RWIN)) && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
+            if (0x31..=0x39).contains(&k.vkCode) && held_win() && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
                 if down0 {
-                    WIN_ALONE.store(false, Relaxed);
-                    keybd_event(0xE8, 0, 0, 0); // a key between Win down and up: no Start menu on release
-                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                    suppress_start();
                     PostMessageW(BAR.load(Relaxed) as HWND, WIN_NUM, k.vkCode as usize - 0x31, 0);
                 }
                 return 1;
@@ -177,11 +219,9 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 0xC0 if !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) => Some(usize::MAX),
                 _ => None,
             };
-            if let Some(id) = desktop_id && (held(VK_LWIN) || held(VK_RWIN)) {
+            if let Some(id) = desktop_id && held_win() {
                 if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
-                    WIN_ALONE.store(false, Relaxed);
-                    keybd_event(0xE8, 0, 0, 0);
-                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                    suppress_start();
                     std::thread::spawn(move || switch_desktop(if id == usize::MAX { PREV_DESKTOP.load(Relaxed) } else { id }));
                 }
                 return 1;
@@ -189,22 +229,18 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             // Win+Space / Win+Shift+Space: without explorer nobody switches the keyboard layout (Alt+Shift still works, the
             // system handles that one itself). Our own Start in front: the system switcher's request never reaches the elevated
             // bar (UIPI drops it), so it is done here too (#105).
-            if (!system_switcher() || own_foreground()) && k.vkCode == VK_SPACE as u32 && (held(VK_LWIN) || held(VK_RWIN)) && !held(VK_CONTROL) && !held(VK_MENU) {
+            if (!system_switcher() || own_foreground()) && k.vkCode == VK_SPACE as u32 && held_win() && !held(VK_CONTROL) && !held(VK_MENU) {
                 if down0 {
-                    WIN_ALONE.store(false, Relaxed);
-                    keybd_event(0xE8, 0, 0, 0); // a key between Win down and up: no Start menu on release
-                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                    suppress_start();
                     PostMessageW(BAR.load(Relaxed) as HWND, NEXT_LANG, held(VK_SHIFT) as usize, 0);
                 }
                 return 1;
             }
             // Win+E / Win+D / Win+I: handled in this elevated hook (not in unelevated reshell, where UIPI drops Win-up whenever
             // an elevated popup like Win+X takes focus, leaving Win stuck).
-            if matches!(k.vkCode, 0x45 | 0x44 | 0x49) && (held(VK_LWIN) || held(VK_RWIN)) && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
+            if matches!(k.vkCode, 0x45 | 0x44 | 0x49) && held_win() && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
                 if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
-                    WIN_ALONE.store(false, Relaxed);
-                    keybd_event(0xE8, 0, 0, 0); // a key between Win down and up: no Start menu on release
-                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                    suppress_start();
                     match k.vkCode {
                         0x45 => { std::thread::spawn(|| unsafe { open(&wide(winrust_common::THIS_PC)); }); }
                         0x44 => { std::thread::spawn(winrust_common::desktop::toggle); }
@@ -214,23 +250,19 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 return 1;
             }
             // Win+R: always our Run box, also while Explorer runs (lent to Settings, or not replaced): its own box is the plain one
-            if k.vkCode == b'R' as u32 && (held(VK_LWIN) || held(VK_RWIN)) && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
+            if k.vkCode == b'R' as u32 && held_win() && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
                 if down0 {
-                    WIN_ALONE.store(false, Relaxed);
-                    keybd_event(0xE8, 0, 0, 0); // a key between Win down and up: no Start menu on release
-                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                    suppress_start();
                     run_box();
                 }
                 return 1;
             }
             // Win+S: our search card when it runs (rust-search switches Windows' own search off, so Win+S opened nothing)
-            if k.vkCode == b'S' as u32 && (held(VK_LWIN) || held(VK_RWIN)) && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
+            if k.vkCode == b'S' as u32 && held_win() && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
                 let h = FindWindowW(wide("rs_launcher").as_ptr(), null());
                 if !h.is_null() {
                     if down0 {
-                        WIN_ALONE.store(false, Relaxed);
-                        keybd_event(0xE8, 0, 0, 0); // a key between Win down and up: no Start menu on release
-                        keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                        suppress_start();
                         let mut pid = 0;
                         GetWindowThreadProcessId(h, &mut pid);
                         AllowSetForegroundWindow(pid);
@@ -240,11 +272,9 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
             }
             // Win+V: clipboard history is Explorer's; without it, ours (#171)
-            if !EXPLORER_UP.load(Relaxed) && k.vkCode == b'V' as u32 && (held(VK_LWIN) || held(VK_RWIN)) && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
+            if !EXPLORER_UP.load(Relaxed) && k.vkCode == b'V' as u32 && held_win() && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
                 if down0 {
-                    WIN_ALONE.store(false, Relaxed);
-                    keybd_event(0xE8, 0, 0, 0); // a key between Win down and up: no Start menu on release
-                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                    suppress_start();
                     PostMessageW(BAR.load(Relaxed) as HWND, WIN_V, 0, 0);
                 }
                 return 1;
@@ -252,25 +282,21 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             // Win+. / Win+;: emoji picker is Explorer's; without it, ours (#581)
             if !EXPLORER_UP.load(Relaxed)
                 && (k.vkCode == VK_OEM_PERIOD as u32 || k.vkCode == VK_OEM_1 as u32)
-                && (held(VK_LWIN) || held(VK_RWIN))
+                && held_win()
                 && !held(VK_CONTROL)
                 && !held(VK_MENU)
                 && !held(VK_SHIFT)
             {
                 if down0 {
-                    WIN_ALONE.store(false, Relaxed);
-                    keybd_event(0xE8, 0, 0, 0); // a key between Win down and up: no Start menu on release
-                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                    suppress_start();
                     PostMessageW(BAR.load(Relaxed) as HWND, WIN_EMOJI, 0, 0);
                 }
                 return 1;
             }
             // Win+X: our power-user menu (the one Start's right click opens); Explorer's needs its own taskbar, which is hidden
-            if k.vkCode == b'X' as u32 && (held(VK_LWIN) || held(VK_RWIN)) && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
+            if k.vkCode == b'X' as u32 && held_win() && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
                 if down0 {
-                    WIN_ALONE.store(false, Relaxed);
-                    keybd_event(0xE8, 0, 0, 0); // a key between Win down and up: no Start menu on release
-                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                    suppress_start();
                     PostMessageW(BAR.load(Relaxed) as HWND, WIN_X, 0, 0);
                 }
                 return 1;
@@ -316,8 +342,26 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
             }
             if k.vkCode == VK_LWIN as u32 || k.vkCode == VK_RWIN as u32 {
+                let win_bit = if k.vkCode == VK_LWIN as u32 { 1 } else { 2 };
                 if down {
+                    if SWALLOWED_WIN.load(Relaxed) & win_bit != 0 {
+                        return 1;
+                    }
+                    // When SendInput is blocked (e.g. anti-cheat while a game is foreground), passing Win-down through
+                    // would leave no way to cancel Windows' own Start on Win-up without sticking Win. Swallow Win instead.
+                    if !tap_e8(PROBE_TAG) {
+                        SWALLOWED_WIN.fetch_or(win_bit, Relaxed);
+                        WIN_ALONE.store(true, Relaxed);
+                        return 1;
+                    }
                     WIN_ALONE.store(true, Relaxed);
+                } else if SWALLOWED_WIN.fetch_and(!win_bit, Relaxed) & win_bit != 0 {
+                    if WIN_ALONE.swap(false, Relaxed) {
+                        note_suppress(false);
+                        PostMessageW(BAR.load(Relaxed) as HWND, WIN_START, 0, 0);
+                    }
+                    CHORD_NEEDS_E8.store(false, Relaxed);
+                    return 1;
                 } else if WIN_ALONE.swap(false, Relaxed) {
                     // A lone Win *release* is what opens Windows' own Start. An E8 sent from here used to be queued behind
                     // the release already being dispatched, so the shell sometimes saw no other key in time and opened its
@@ -326,10 +370,18 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     // everything else (our own hook skips it: injected). A Win+key chord never reaches here: the key down
                     // clears WIN_ALONE before the release.
                     let sent = win_release(k.vkCode as u16);
+                    note_suppress(sent);
                     PostMessageW(BAR.load(Relaxed) as HWND, WIN_START, 0, 0);
                     if sent {
                         return 1; // not sent (UIPI, secure desktop): the real release must get through
                     }
+                } else if CHORD_NEEDS_E8.swap(false, Relaxed) {
+                    // If a chord's 0xE8 failed while a protected game had focus, try win_release now that focus may have moved.
+                    let sent = win_release(k.vkCode as u16);
+                    if sent {
+                        return 1;
+                    }
+                    note_suppress(false);
                 }
             } else if down {
                 WIN_ALONE.store(false, Relaxed); // Win+something else: a shortcut, not a Start press
@@ -341,8 +393,15 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
 
 #[cfg(test)]
 mod tests {
-    use super::{index_in, stuck_win, win_down_after};
+    use super::{arm_suppress, index_in, stuck_win, win_down_after};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_RWIN};
+
+    #[test]
+    fn stock_start_suppress_window_arms_when_blocked_or_fullscreen() {
+        assert_eq!(arm_suppress(1000, true, false), 0);
+        assert_eq!(arm_suppress(1000, false, false), 2200);
+        assert_eq!(arm_suppress(1000, true, true), 2200);
+    }
 
     #[test]
     fn only_a_released_win_key_is_stuck() {

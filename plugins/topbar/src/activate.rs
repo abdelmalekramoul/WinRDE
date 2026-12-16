@@ -82,17 +82,26 @@ pub(crate) unsafe fn bring(w: HWND) {
     }
 }
 
+fn key_input(vk: u16, flags: u32, tag: usize) -> INPUT {
+    let mut i: INPUT = unsafe { zeroed() };
+    i.r#type = INPUT_KEYBOARD;
+    i.Anonymous.ki.wVk = vk;
+    i.Anonymous.ki.dwFlags = flags;
+    i.Anonymous.ki.dwExtraInfo = tag;
+    i
+}
+
+/// Sends an unassigned key tap (`0xE8`) so Windows does not open its own Start menu on `Win` release.
+/// Returns `false` when `SendInput` is blocked (e.g. UIPI or kernel anti-cheat while a game is foreground).
+pub(super) unsafe fn tap_e8(tag: usize) -> bool {
+    let v = [key_input(0xE8, 0, tag), key_input(0xE8, KEYEVENTF_KEYUP, tag)];
+    SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32) == v.len() as u32
+}
+
 /// Releases a Win key with an unassigned key tap before it (so no Start opens): one SendInput call, so no real key lands in
 /// between. false = Windows took nothing or only a part.
 pub(super) unsafe fn win_release(vk: u16) -> bool {
-    let key = |vk: u16, flags: u32| {
-        let mut i: INPUT = zeroed();
-        i.r#type = INPUT_KEYBOARD;
-        i.Anonymous.ki.wVk = vk;
-        i.Anonymous.ki.dwFlags = flags;
-        i
-    };
-    let v = [key(0xE8, 0), key(0xE8, KEYEVENTF_KEYUP), key(vk, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY)];
+    let v = [key_input(0xE8, 0, 0), key_input(0xE8, KEYEVENTF_KEYUP, 0), key_input(vk, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY, 0)];
     SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32) == v.len() as u32
 }
 

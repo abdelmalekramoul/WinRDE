@@ -55,6 +55,20 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
             GetWindowThreadProcessId(w, &mut pid);
             if w == GetForegroundWindow() { tray_foreground_changed(w, pid); }
             if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() { return; }
+            if crate::run::suppressing_stock_start() && crate::run::is_stock_start(w) {
+                let launcher = FindWindowW(wide("rs_launcher").as_ptr(), null());
+                let target = fly::current_hwnd()
+                    .or_else(|| (!launcher.is_null() && IsWindowVisible(launcher) != 0).then_some(launcher))
+                    .unwrap_or_else(|| APP_FG.get());
+                if !target.is_null() && target != w {
+                    let mut tpid = 0;
+                    GetWindowThreadProcessId(target, &mut tpid);
+                    if tpid != 0 {
+                        AllowSetForegroundWindow(tpid);
+                    }
+                    force_fg(target);
+                }
+            }
             island::wake(); // back on top of the newly active app at once
             fs_update(bar); // EVENT_SYSTEM_FOREGROUND: the active button and fullscreen may change
             true

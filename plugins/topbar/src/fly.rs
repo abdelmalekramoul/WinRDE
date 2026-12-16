@@ -334,6 +334,11 @@ pub fn any_open() -> bool {
     FLY.get().is_some()
 }
 
+pub(crate) fn current_hwnd() -> Option<HWND> {
+    let h = FH.get();
+    (!h.is_null() && FLY.get().is_some()).then_some(h)
+}
+
 pub(super) unsafe fn invalidate() {
     let h = FH.get();
     if !h.is_null() { InvalidateRect(h, null(), 0); }
@@ -1100,6 +1105,8 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             // down: keep Start open so the drop can land on it, and close once the button is up (timer 6).
             if k == Kind::Start && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
                 SetTimer(hw, 6, 150, None);
+            } else if crate::run::suppressing_stock_start() && crate::run::is_stock_start(GetForegroundWindow()) {
+                SetTimer(hw, 7, 15, None);
             } else {
                 DEACT.set((Some(k), now_ms()));
                 close();
@@ -1109,6 +1116,17 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             if GetAsyncKeyState(VK_LBUTTON as i32) >= 0 {
                 KillTimer(hw, 6);
                 if GetForegroundWindow() != hw {
+                    close();
+                }
+            }
+        }
+        WM_TIMER if wp == 7 => {
+            KillTimer(hw, 7);
+            if FLY.get() == Some(k) && FH.get() == hw {
+                if crate::run::is_stock_start(GetForegroundWindow()) {
+                    force_fg(hw);
+                } else if GetForegroundWindow() != hw {
+                    DEACT.set((Some(k), now_ms()));
                     close();
                 }
             }
