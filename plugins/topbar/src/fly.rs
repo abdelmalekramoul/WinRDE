@@ -186,6 +186,7 @@ pub(super) fn vsync_set(hw: HWND, active: bool) {
     }
     let target = hw as isize;
     if VSYNC_HW.swap(target, Release) != target {
+        VSYNC_PENDING.store(false, Relaxed);
         let wake = VSYNC_WAKE.get_or_init(|| {
             let p = std::sync::Arc::new((Mutex::new(()), Condvar::new()));
             let q = p.clone();
@@ -1350,6 +1351,22 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         anim_step(hw); // also for the fading-out ghost window
         return 0;
     }
+    if msg == WM_APP_FRAME {
+        VSYNC_PENDING.store(false, Relaxed); // always clear even if a ghost window received a late frame
+        if hw == FH.get() && FLY.get().is_some() {
+            if PIN_DRAG.get().is_some_and(|d| d.active) && GetAsyncKeyState(VK_LBUTTON as i32) >= 0 {
+                if let Some(d) = PIN_DRAG.take() {
+                    let mut pt = POINT { x: d.cur.0, y: d.cur.1 };
+                    if GetCursorPos(&mut pt) == 0 || ScreenToClient(hw, &mut pt) == 0 {
+                        pt = POINT { x: d.cur.0, y: d.cur.1 };
+                    }
+                    finish_pin_drag(hw, d, pt.x, pt.y);
+                }
+            }
+            RedrawWindow(hw, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
+        }
+        return 0;
+    }
     if hw != FH.get() {
         return DefWindowProcW(hw, msg, wp, lp); // ghost or a window still being created
     }
@@ -1394,19 +1411,6 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
         }
         WM_DROPFILES => on_files(hw, wp as HDROP),
-        WM_APP_FRAME => {
-            VSYNC_PENDING.store(false, Relaxed);
-            if PIN_DRAG.get().is_some_and(|d| d.active) && GetAsyncKeyState(VK_LBUTTON as i32) >= 0 {
-                if let Some(d) = PIN_DRAG.take() {
-                    let mut pt = POINT { x: d.cur.0, y: d.cur.1 };
-                    if GetCursorPos(&mut pt) == 0 || ScreenToClient(hw, &mut pt) == 0 {
-                        pt = POINT { x: d.cur.0, y: d.cur.1 };
-                    }
-                    finish_pin_drag(hw, d, pt.x, pt.y);
-                }
-            }
-            RedrawWindow(hw, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
-        }
         WM_TIMER => {
             if k == Kind::Cal {
                 crate::notif::refresh();
@@ -1453,7 +1457,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     if started {
                         SetCapture(hw); // after PIN_DRAG.set so synchronous WM_CAPTURECHANGED is never overwritten
                     }
-                    if d.active && VSYNC_HW.load(Acquire) != hw as isize {
+                    if d.active {
                         InvalidateRect(hw, null(), 0);
                     }
                 }
