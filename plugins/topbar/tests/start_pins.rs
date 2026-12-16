@@ -254,20 +254,20 @@ fn ungroup_item_dissolves_two_item_group_and_respects_insert_at() {
 
 #[test]
 fn classify_drop_splits_outer_reorder_and_inner_stack_zones() {
-    // cell_w = 100 -> center 50% is 25..=75
+    // cell_w = 100 -> center 44% is 28..=72
     // from < target: left edge inserts before target (target - 1), right edge inserts after target (target)
     assert_eq!(classify_drop(false, 0, 2, 0, 100), DropAction::Reorder(1));
-    assert_eq!(classify_drop(false, 0, 2, 24, 100), DropAction::Reorder(1));
-    assert_eq!(classify_drop(false, 0, 2, 25, 100), DropAction::StackOn(2));
+    assert_eq!(classify_drop(false, 0, 2, 27, 100), DropAction::Reorder(1));
+    assert_eq!(classify_drop(false, 0, 2, 28, 100), DropAction::StackOn(2));
     assert_eq!(classify_drop(false, 0, 2, 50, 100), DropAction::StackOn(2));
-    assert_eq!(classify_drop(false, 0, 2, 75, 100), DropAction::StackOn(2));
-    assert_eq!(classify_drop(false, 0, 2, 76, 100), DropAction::Reorder(2));
+    assert_eq!(classify_drop(false, 0, 2, 72, 100), DropAction::StackOn(2));
+    assert_eq!(classify_drop(false, 0, 2, 73, 100), DropAction::Reorder(2));
     assert_eq!(classify_drop(false, 0, 2, 100, 100), DropAction::Reorder(2));
 
     // from > target: left edge inserts before target (target), right edge inserts after target (target + 1)
-    assert_eq!(classify_drop(false, 2, 0, 24, 100), DropAction::Reorder(0));
+    assert_eq!(classify_drop(false, 2, 0, 27, 100), DropAction::Reorder(0));
     assert_eq!(classify_drop(false, 2, 0, 50, 100), DropAction::StackOn(0));
-    assert_eq!(classify_drop(false, 2, 0, 76, 100), DropAction::Reorder(1));
+    assert_eq!(classify_drop(false, 2, 0, 73, 100), DropAction::Reorder(1));
 
     // Dragging a group or dropping on self always reorders using hovered edge.
     assert_eq!(classify_drop(true, 0, 2, 49, 100), DropAction::Reorder(1));

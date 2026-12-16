@@ -298,8 +298,8 @@ pub const fn classify_drop(dragged_is_group: bool, from: usize, target: usize, r
         return DropAction::Reorder(target);
     }
     if !dragged_is_group {
-        let lo = cell_w / 4;
-        let hi = cell_w * 3 / 4;
+        let lo = cell_w * 7 / 25;
+        let hi = cell_w * 18 / 25;
         if rel_x >= lo && rel_x <= hi {
             return DropAction::StackOn(target);
         }

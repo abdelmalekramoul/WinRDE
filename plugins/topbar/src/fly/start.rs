@@ -24,85 +24,278 @@ pub fn touch_keyboard() {
 }
 
 pub(super) const START_HEADER_H: i32 = 34;
+pub(super) const PIN_H: i32 = 86;
+pub(super) const LIST_H: i32 = 40;
+pub(super) const LETTER_H: i32 = 24;
+pub(super) const SECTION_GAP: i32 = 20;
+pub(super) const WHEEL_STEP: i32 = 80;
 pub(super) const GROUP_COLS: usize = 4;
 pub(super) const GROUP_CARD_W: i32 = 400;
 pub(super) const GROUP_TITLE_H: i32 = 48;
 pub(super) const GROUP_ANIM_MS: f32 = 140.0;
 
-/// Y offset of the Pinned / All apps section header (hidden while searching).
-pub(super) fn header_y() -> i32 { if crate::opt(crate::Opt::NoStore) != 0 { 64 } else { 126 } }
-
-/// Compact pill button on the right of the section header ("All apps >" or "< Back").
-pub(super) fn header_toggle_rect(w: i32) -> RECT {
-    let y = header_y();
-    r(w - 158, y, w - 20, y + 26)
+#[derive(Clone)]
+pub(super) enum StartNode {
+    SectionHeader { text: &'static str, top: i32, bottom: i32 },
+    LetterHeader { label: String, top: i32, bottom: i32 },
+    PinTile { idx: usize, left: i32, top: i32, right: i32, bottom: i32 },
+    AppRow { idx: usize, left: i32, top: i32, right: i32, bottom: i32, tile: bool },
 }
 
-/// The app list starts under the store banner (and section header when not searching) (#352).
+pub(super) struct StartLayout {
+    pub(super) nodes: Vec<StartNode>,
+    pub(super) content_h: i32,
+    pub(super) pin_count: usize,
+    pub(super) app_count: usize,
+    pub(super) all_grid: bool,
+}
+
+/// Top of Start's single scrollable viewport under the search bar (and optional store banner) (#352).
 pub(super) fn list_y() -> i32 {
-    if QUERY.with_borrow(|q| q.is_empty()) {
-        header_y() + START_HEADER_H
-    } else if crate::opt(crate::Opt::NoStore) != 0 {
-        66
-    } else {
-        128
-    }
-}
-
-/// True when Start is showing the Pinned page (not All Apps and not search results).
-pub(super) fn showing_pinned() -> bool {
-    START_PAGE.get() == StartPage::Pinned && QUERY.with_borrow(|q| q.is_empty())
+    if crate::opt(crate::Opt::NoStore) != 0 { 66 } else { 128 }
 }
 
 /// Start's height in logical px: 640, less when that does not fit next to the bar. On 1600x1200 at 175 % (or a bigger
 /// scale) the panel began above the top of the screen and the search field was gone (#474). Never under three rows.
 pub(super) fn start_h() -> i32 {
     let room = (unsafe { pop_room() } as f32 / SCALE.get()) as i32;
-    room.min(640).max(list_y() + 40 * 3 + START_FOOT)
+    room.min(640).max(list_y() + LIST_H * 3 + START_FOOT)
 }
 
-/// App rows that fit in Start; in the grid, the tiles that fit.
-pub(super) fn start_rows() -> usize {
-    if grid() {
-        return GRID_COLS * ((start_h() - list_y() - START_FOOT) / GRID_H).max(1) as usize;
+pub(super) fn start_vp_bottom() -> i32 {
+    start_h() - START_FOOT
+}
+
+pub(super) fn start_vp_h() -> i32 {
+    (start_vp_bottom() - list_y()).max(1)
+}
+
+pub(super) fn max_scroll_y(content_h: i32) -> i32 {
+    (content_h - start_vp_h()).max(0)
+}
+
+/// True when the All section renders as a 6-column tile grid (search results always stay a list).
+pub(super) fn all_grid() -> bool {
+    crate::opt(crate::Opt::StartGrid) != 0 && QUERY.with_borrow(|q| q.is_empty())
+}
+
+pub(super) fn letter_bucket(name: &str) -> String {
+    match name.trim_start().chars().next() {
+        Some(c) if c.is_alphabetic() => c.to_uppercase().to_string(),
+        _ => "#".to_string(),
     }
-    rows_in(start_h(), list_y())
 }
 
-/// Pinned always uses a 6-column tile grid; All Apps follows Opt::StartGrid; search results stay a list.
-pub(super) fn grid() -> bool {
-    showing_pinned() || (crate::opt(crate::Opt::StartGrid) != 0 && QUERY.with_borrow(|q| q.is_empty()))
-}
+/// Unified vertical layout for Start's single scrollable page in logical px relative to `list_y()`.
+pub(super) fn start_layout(w: i32) -> StartLayout {
+    let query_empty = QUERY.with_borrow(|q| q.is_empty());
+    let grid_all = all_grid();
+    let pin_count = if query_empty { PIN_LAYOUT.lock().unwrap().items.len() } else { 0 };
+    let f = filtered();
+    let app_count = f.len();
+    let mut nodes = Vec::with_capacity(pin_count + app_count + 32);
+    let mut y = 0;
 
-/// Apps per step of the arrow keys and the wheel: a row of tiles in the grid, one row of the list.
-pub(super) fn start_step() -> usize {
-    if grid() { GRID_COLS } else { 1 }
-}
-
-/// Where the `i`th visible app of Start sits.
-pub(super) fn app_rect(w: i32, i: usize) -> RECT {
-    if grid() {
-        let (c, row, cw) = ((i % GRID_COLS) as i32, (i / GRID_COLS) as i32, (w - 24) / GRID_COLS as i32);
-        return r(12 + c * cw, list_y() + row * GRID_H, 12 + (c + 1) * cw, list_y() + (row + 1) * GRID_H);
+    if query_empty && pin_count > 0 {
+        nodes.push(StartNode::SectionHeader {
+            text: t!("Закреплённые", "Pinned", ja: "ピン留め済み", pt: "Fixados", zh: "已固定", es: "Anclados", de: "Angeheftet", fr: "Épinglés", tr: "Sabitlenenler", tw: "已釘選"),
+            top: y,
+            bottom: y + START_HEADER_H,
+        });
+        y += START_HEADER_H;
+        let cw = (w - 24) / GRID_COLS as i32;
+        for idx in 0..pin_count {
+            let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
+            nodes.push(StartNode::PinTile {
+                idx,
+                left: 12 + c * cw,
+                top: y + row * PIN_H,
+                right: 12 + (c + 1) * cw,
+                bottom: y + (row + 1) * PIN_H,
+            });
+        }
+        let pin_rows = pin_count.div_ceil(GRID_COLS) as i32;
+        y += pin_rows * PIN_H;
+        y += SECTION_GAP;
     }
-    r(12, list_y() + 40 * i as i32, w - 12, list_y() + 40 * (i as i32 + 1))
-}
 
-/// Number of items in the currently visible Start page (Pinned items or filtered All Apps / search).
-pub(super) fn start_item_count() -> usize {
-    if showing_pinned() {
-        PIN_LAYOUT.lock().unwrap().items.len()
+    if query_empty {
+        nodes.push(StartNode::SectionHeader {
+            text: t!("Все", "All", ja: "すべて", pt: "Todos", zh: "全部", es: "Todo", de: "Alle", fr: "Tout", tr: "Tümü", tw: "全部"),
+            top: y,
+            bottom: y + START_HEADER_H,
+        });
+        y += START_HEADER_H;
+    }
+
+    if grid_all {
+        let cw = (w - 24) / GRID_COLS as i32;
+        for idx in 0..app_count {
+            let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
+            nodes.push(StartNode::AppRow {
+                idx,
+                left: 12 + c * cw,
+                top: y + row * GRID_H,
+                right: 12 + (c + 1) * cw,
+                bottom: y + (row + 1) * GRID_H,
+                tile: true,
+            });
+        }
+        y += app_count.div_ceil(GRID_COLS) as i32 * GRID_H;
+    } else if query_empty {
+        let apps = APPS.lock().unwrap();
+        let open_folder = OPEN_GROUP.lock().unwrap().clone();
+        let mut last_bucket: Option<String> = None;
+        for (idx, &ai) in f.iter().enumerate() {
+            if let Some(app) = apps.get(ai) {
+                let is_folder_child = !app.is_group && !open_folder.is_empty() && group_of(&app.path_str) == Some(open_folder.as_str());
+                if !is_folder_child {
+                    let bucket = letter_bucket(&app.name);
+                    if last_bucket.as_deref() != Some(bucket.as_str()) {
+                        nodes.push(StartNode::LetterHeader { label: bucket.clone(), top: y, bottom: y + LETTER_H });
+                        y += LETTER_H;
+                        last_bucket = Some(bucket);
+                    }
+                }
+            }
+            nodes.push(StartNode::AppRow { idx, left: 12, top: y, right: w - 12, bottom: y + LIST_H, tile: false });
+            y += LIST_H;
+        }
     } else {
-        filtered().len()
+        for idx in 0..app_count {
+            nodes.push(StartNode::AppRow { idx, left: 12, top: y, right: w - 12, bottom: y + LIST_H, tile: false });
+            y += LIST_H;
+        }
+    }
+
+    StartLayout { nodes, content_h: y, pin_count, app_count, all_grid: grid_all }
+}
+
+/// Physical client RECT for a layout node at the given logical pixel scroll offset.
+pub(super) fn start_node_rect(left: i32, top: i32, right: i32, bottom: i32, scroll_y: i32) -> RECT {
+    let dy = list_y() - scroll_y;
+    r(left, top + dy, right, bottom + dy)
+}
+
+/// Clips a physical client RECT vertically to Start's scroll viewport.
+pub(super) fn clip_to_vp(rc: RECT) -> Option<RECT> {
+    let top = rc.top.max(sc(list_y()));
+    let bottom = rc.bottom.min(sc(start_vp_bottom()));
+    if bottom > top { Some(RECT { top, bottom, ..rc }) } else { None }
+}
+
+pub(super) fn pin_tile_rect(w: i32, idx: usize) -> Option<RECT> {
+    let sy = SCROLL_Y.get();
+    start_layout(w).nodes.into_iter().find_map(|n| match n {
+        StartNode::PinTile { idx: i, left, top, right, bottom } if i == idx => Some(start_node_rect(left, top, right, bottom, sy)),
+        _ => None,
+    })
+}
+
+pub(super) fn clamp_start_scroll(w: i32) {
+    let layout = start_layout(w);
+    let max_y = max_scroll_y(layout.content_h);
+    SCROLL_Y.set(SCROLL_Y.get().clamp(0, max_y));
+    let total = layout.pin_count + layout.app_count;
+    SEL.set(SEL.get().min(total.saturating_sub(1)));
+}
+
+/// Moves Start's keyboard selection across Pinned and All (skipping headers) and scrolls it into view.
+pub(super) fn move_start_sel(w: i32, wp: usize) -> bool {
+    let layout = start_layout(w);
+    let total = layout.pin_count + layout.app_count;
+    if total == 0 {
+        return false;
+    }
+    let cur = SEL.get().min(total - 1);
+    let in_pin = cur < layout.pin_count;
+    let is_lr = wp == VK_LEFT as usize || wp == VK_RIGHT as usize;
+    if is_lr && !in_pin && !layout.all_grid {
+        return false;
+    }
+    let next = if in_pin {
+        match wp as u16 {
+            VK_LEFT => cur.saturating_sub(1),
+            VK_RIGHT => (cur + 1).min(total - 1),
+            VK_UP => cur.saturating_sub(GRID_COLS),
+            VK_DOWN => {
+                if cur + GRID_COLS < layout.pin_count {
+                    cur + GRID_COLS
+                } else if cur / GRID_COLS < (layout.pin_count - 1) / GRID_COLS {
+                    layout.pin_count - 1
+                } else if layout.app_count > 0 {
+                    if layout.all_grid {
+                        layout.pin_count + (cur % GRID_COLS).min(layout.app_count - 1)
+                    } else {
+                        layout.pin_count
+                    }
+                } else {
+                    cur
+                }
+            }
+            _ => cur,
+        }
+    } else {
+        let ai = cur - layout.pin_count;
+        if layout.all_grid {
+            match wp as u16 {
+                VK_LEFT => cur.saturating_sub(1),
+                VK_RIGHT => (cur + 1).min(total - 1),
+                VK_DOWN => (cur + GRID_COLS).min(total - 1),
+                VK_UP => {
+                    if ai >= GRID_COLS {
+                        cur - GRID_COLS
+                    } else if layout.pin_count > 0 {
+                        let last_row_start = ((layout.pin_count - 1) / GRID_COLS) * GRID_COLS;
+                        (last_row_start + ai).min(layout.pin_count - 1)
+                    } else {
+                        0
+                    }
+                }
+                _ => cur,
+            }
+        } else {
+            match wp as u16 {
+                VK_DOWN => (cur + 1).min(total - 1),
+                VK_UP => cur.saturating_sub(1),
+                _ => cur,
+            }
+        }
+    };
+    SEL.set(next);
+    let bounds = layout.nodes.iter().find_map(|n| match *n {
+        StartNode::PinTile { idx, top, bottom, .. } if next < layout.pin_count && idx == next => Some((top, bottom)),
+        StartNode::AppRow { idx, top, bottom, .. } if next >= layout.pin_count && idx == next - layout.pin_count => Some((top, bottom)),
+        _ => None,
+    });
+    if let Some((top, bottom)) = bounds {
+        let vp_h = start_vp_h();
+        let mut sy = SCROLL_Y.get();
+        if next == 0 {
+            sy = 0;
+        } else if top < sy {
+            sy = top;
+        } else if bottom > sy + vp_h {
+            sy = bottom - vp_h;
+        }
+        SCROLL_Y.set(sy.clamp(0, max_scroll_y(layout.content_h)));
+    }
+    true
+}
+
+/// Activates the currently selected Start item on Enter (Pinned app/group or All app/folder).
+pub(super) unsafe fn activate_start_sel(w: i32) -> bool {
+    let query_empty = QUERY.with_borrow(|q| q.is_empty());
+    let pin_count = if query_empty { PIN_LAYOUT.lock().unwrap().items.len() } else { 0 };
+    let sel = SEL.get();
+    if sel < pin_count {
+        activate_pin_item(w, sel)
+    } else {
+        launch(sel - pin_count)
     }
 }
 
-/// The furthest Start can scroll: whole rows of tiles in the grid.
-pub(super) fn scroll_max() -> usize {
-    let st = start_step();
-    start_item_count().saturating_sub(start_rows()).div_ceil(st) * st
-}
-
+#[cfg(test)]
 pub(super) fn rows_in(h: i32, top: i32) -> usize {
     ((h - top - START_FOOT) / 40).clamp(0, ROWS as i32) as usize
 }
@@ -302,27 +495,19 @@ pub(super) fn save_pins(layout: &crate::start_pins::PinLayout) {
     let _ = std::fs::write(pin_file(), layout.serialize());
 }
 
-pub(super) fn sync_start_page_after_pin_change(empty_now: bool) {
+pub(super) fn sync_start_after_pin_change(empty_now: bool) {
     if empty_now {
-        if START_PAGE.get() == StartPage::Pinned {
-            START_PAGE.set(StartPage::AllApps);
-            SCROLL.set(0);
-            SEL.set(0);
-        }
         OPEN_PIN_GROUP.set(None);
         GROUP_RENAME.set(None);
         PIN_DRAG.set(None);
-    } else {
-        if let Some(og) = OPEN_PIN_GROUP.get() {
-            let still_group = matches!(PIN_LAYOUT.lock().unwrap().items.get(og.idx), Some(crate::start_pins::StartItem::Group { .. }));
-            if !still_group {
-                OPEN_PIN_GROUP.set(None);
-                GROUP_RENAME.set(None);
-            }
+    } else if let Some(og) = OPEN_PIN_GROUP.get() {
+        let still_group = matches!(PIN_LAYOUT.lock().unwrap().items.get(og.idx), Some(crate::start_pins::StartItem::Group { .. }));
+        if !still_group {
+            OPEN_PIN_GROUP.set(None);
+            GROUP_RENAME.set(None);
         }
-        SCROLL.set(SCROLL.get().min(scroll_max()));
-        SEL.set(SEL.get().min(start_item_count().saturating_sub(1)));
     }
+    clamp_start_scroll(size(Kind::Start).0);
 }
 
 pub fn start_pinned(path: &str) -> bool {
@@ -377,7 +562,7 @@ pub fn start_toggle(path: &str) {
         save_pins(&layout);
         layout.is_empty()
     };
-    sync_start_page_after_pin_change(empty_now);
+    sync_start_after_pin_change(empty_now);
 }
 
 pub(super) fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
@@ -525,7 +710,7 @@ pub(super) unsafe fn activate_pin_item(w: i32, idx: usize) -> bool {
             true
         }
         Some(crate::start_pins::StartItem::Group { .. }) => {
-            let from = app_rect(w, idx.saturating_sub(SCROLL.get()));
+            let from = pin_tile_rect(w, idx).unwrap_or_else(|| r(w / 2 - 44, list_y(), w / 2 + 44, list_y() + PIN_H));
             OPEN_PIN_GROUP.set(Some(OpenPinGroup { idx, from, t0: now_ms() }));
             GROUP_RENAME.set(None);
             false
@@ -596,15 +781,17 @@ pub(super) fn drag_crossed(down: (i32, i32), cur: (i32, i32)) -> bool {
     dx * dx + dy * dy >= lim * lim
 }
 
-fn top_drop_hit(layout: &crate::start_pins::PinLayout, w: i32, from: usize, pt: (i32, i32)) -> Option<(usize, crate::start_pins::DropAction, RECT)> {
-    let dragged_is_group = matches!(layout.items.get(from), Some(crate::start_pins::StartItem::Group { .. }));
-    let s = SCROLL.get();
-    for i in 0..start_rows() {
-        let idx = s + i;
-        if idx >= layout.items.len() {
-            break;
-        }
-        let rc = app_rect(w, i);
+fn top_drop_hit(pin_layout: &crate::start_pins::PinLayout, w: i32, from: usize, pt: (i32, i32)) -> Option<(usize, crate::start_pins::DropAction, RECT)> {
+    if pt.1 < sc(list_y()) || pt.1 >= sc(start_vp_bottom()) {
+        return None;
+    }
+    let dragged_is_group = matches!(pin_layout.items.get(from), Some(crate::start_pins::StartItem::Group { .. }));
+    let sy = SCROLL_Y.get();
+    let cw = (w - 24) / GRID_COLS as i32;
+    let pin_top = START_HEADER_H;
+    for idx in 0..pin_layout.items.len() {
+        let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
+        let rc = start_node_rect(12 + c * cw, pin_top + row * PIN_H, 12 + (c + 1) * cw, pin_top + (row + 1) * PIN_H, sy);
         if pt_in_rect(rc, pt.0, pt.1) {
             let action = crate::start_pins::classify_drop(dragged_is_group, from, idx, pt.0 - rc.left, rc.right - rc.left);
             return Some((idx, action, rc));
@@ -664,9 +851,16 @@ pub(super) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
                     layout.drop_on_top(from, target, default_group_name()).is_some() || layout.reorder_top(from, target)
                 }
                 Some(crate::start_pins::DropAction::Reorder(target)) => layout.reorder_top(from, target),
-                None if y >= sc(list_y()) && y < sc(h - START_FOOT) && !layout.items.is_empty() => {
-                    let last = layout.items.len() - 1;
-                    layout.reorder_top(from, last)
+                None if y >= sc(list_y()) && y < sc(start_vp_bottom()) && !layout.items.is_empty() => {
+                    let sy = SCROLL_Y.get();
+                    let pin_top = sc(list_y() + START_HEADER_H - sy);
+                    let pin_bot = sc(list_y() + START_HEADER_H + layout.items.len().div_ceil(GRID_COLS) as i32 * PIN_H - sy);
+                    if y >= pin_top && y < pin_bot {
+                        let last = layout.items.len() - 1;
+                        layout.reorder_top(from, last)
+                    } else {
+                        false
+                    }
                 }
                 None => false,
             };

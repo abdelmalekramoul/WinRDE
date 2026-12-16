@@ -57,7 +57,6 @@ enum Act {
     NoteOpen(u32), // read it in full (#339)
     NoteClear,
     App(usize), // index into the filtered list
-    StartPageToggle, // section header pill ("All apps >" / "< Back")
     PinItem(usize), // top-level Pinned Start App or Pinned Group index
     PinGroupBackdrop, // dimmed area behind an open Pinned Group card
     PinGroupCard, // empty area inside an open Pinned Group card
@@ -67,12 +66,6 @@ enum Act {
     Media(u8),  // quick settings' player: 0 previous, 1 play / pause, 2 next
     Keyboard,   // the on-screen keyboard button in the Start search field
     Store,      // the mod store banner, always at the top of Start
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum StartPage {
-    Pinned,
-    AllApps,
 }
 
 #[derive(Clone, Copy)]
@@ -148,6 +141,7 @@ const READS_READY: u32 = WM_APP + 1;
 const WIFI_CHANGED: u32 = WM_APP + 2;
 const BRIGHTNESS_CHANGED: u32 = WM_APP + 3;
 static READ_TARGET: AtomicIsize = AtomicIsize::new(0);
+#[cfg(test)]
 const ROWS: usize = 10;
 const WM_APP_ICON: u32 = WM_APP + 20;
 const WM_APP_APPS: u32 = WM_APP + 21;
@@ -188,12 +182,11 @@ thread_local! {
     static PINNED_GEN: Cell<u64> = const { Cell::new(0) };
     static OPEN_GROUP_GEN: Cell<u64> = const { Cell::new(0) };
     static FILTER_CACHE: RefCell<Option<((u64, u64, u64, u64), Vec<usize>)>> = const { RefCell::new(None) };
-    static SCROLL: Cell<usize> = const { Cell::new(0) };
+    static SCROLL_Y: Cell<i32> = const { Cell::new(0) };
     static SELALL: Cell<bool> = const { Cell::new(false) }; // Ctrl+A in the search: the next key replaces the query
     static ICONS: RefCell<HashMap<Vec<u16>, HICON>> = RefCell::new(HashMap::new()); // by path: the app list is reloaded and reordered
     static ICON_RETRY: RefCell<HashSet<Vec<u16>>> = RefCell::new(HashSet::new()); // paths whose icon failed once: retried once
     static SEL: Cell<usize> = const { Cell::new(0) }; // Start: the row Enter opens (arrow keys move it)
-    static START_PAGE: Cell<StartPage> = const { Cell::new(StartPage::AllApps) };
     static OPEN_PIN_GROUP: Cell<Option<OpenPinGroup>> = const { Cell::new(None) };
     static GROUP_RENAME: RefCell<Option<String>> = const { RefCell::new(None) };
     static PIN_DRAG: Cell<Option<PinDrag>> = const { Cell::new(None) };
@@ -504,24 +497,31 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
             v
         }
         Kind::Start => {
-            let s = SCROLL.get();
+            let layout = start_layout(w);
+            let sy = SCROLL_Y.get();
             let query_empty = QUERY.with_borrow(|q| q.is_empty());
-            let mut v: Vec<_> = if showing_pinned() {
-                let pin_len = PIN_LAYOUT.lock().unwrap().items.len();
-                (0..start_rows()).filter(|i| s + i < pin_len).map(|i| (app_rect(w, i), Act::PinItem(s + i))).collect()
-            } else {
-                let f = filtered();
-                (0..start_rows()).filter(|i| s + i < f.len()).map(|i| (app_rect(w, i), Act::App(s + i))).collect()
-            };
+            let mut v = Vec::new();
+            for node in &layout.nodes {
+                match *node {
+                    StartNode::PinTile { idx, left, top, right, bottom } => {
+                        if let Some(rc) = clip_to_vp(start_node_rect(left, top, right, bottom, sy)) {
+                            v.push((rc, Act::PinItem(idx)));
+                        }
+                    }
+                    StartNode::AppRow { idx, left, top, right, bottom, .. } => {
+                        if let Some(rc) = clip_to_vp(start_node_rect(left, top, right, bottom, sy)) {
+                            v.push((rc, Act::App(idx)));
+                        }
+                    }
+                    StartNode::SectionHeader { .. } | StartNode::LetterHeader { .. } => {}
+                }
+            }
             if crate::opt(crate::Opt::NoStore) == 0 {
                 v.push((r(20, 66, w - 20, 118), Act::Store));
             }
-            if query_empty && (showing_pinned() || !PIN_LAYOUT.lock().unwrap().is_empty()) {
-                v.push((header_toggle_rect(w), Act::StartPageToggle));
-            }
             v.extend((0..4u8).map(|i| (r(w - 16 - 4 * 44 + 44 * i as i32, h - 52, w - 16 - 4 * 44 + 44 * (i as i32 + 1) - 4, h - 12), Act::Power(i))));
             v.push((r(w - 58, 24, w - 26, 52), Act::Keyboard)); // inside the search field, at its right end
-            if showing_pinned() {
+            if query_empty {
                 if let Some((_, _, members)) = open_group_snapshot() {
                     let card = group_card_rect(w, h, members.len());
                     v.push((r(0, 0, w, h), Act::PinGroupBackdrop));
@@ -785,7 +785,7 @@ pub fn toggle(k: Kind) {
         QUERY.set(String::new());
         QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
         SELALL.set(false);
-        SCROLL.set(0);
+        SCROLL_Y.set(0);
         SEL.set(0);
         PASS.set(None);
         NOTE.set(String::new());
@@ -811,8 +811,6 @@ pub fn toggle(k: Kind) {
             Kind::Cal => crate::notif::refresh(),
             Kind::Start => {
                 pinned_load(); // the search card (rs-launcher) can add to this list from another process
-                let has_pins = !PIN_LAYOUT.lock().unwrap().is_empty();
-                START_PAGE.set(if has_pins { StartPage::Pinned } else { StartPage::AllApps });
                 OPEN_PIN_GROUP.set(None);
                 GROUP_RENAME.set(None);
                 PIN_DRAG.set(None);
@@ -894,7 +892,9 @@ unsafe fn launch(i: usize) -> bool {
     if let Some(g) = app.path_str.strip_prefix(GROUP) {
         let mut open = OPEN_GROUP.lock().unwrap();
         *open = if *open == g { String::new() } else { g.to_string() };
+        drop(open);
         OPEN_GROUP_GEN.set(OPEN_GROUP_GEN.get().wrapping_add(1));
+        clamp_start_scroll(size(Kind::Start).0);
         InvalidateRect(FH.get(), null(), 0);
         return false; // the panel stays
     }
@@ -1091,15 +1091,6 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             if launch(i) {
                 close();
             }
-        }
-        Act::StartPageToggle => {
-            let next = if START_PAGE.get() == StartPage::Pinned { StartPage::AllApps } else { StartPage::Pinned };
-            START_PAGE.set(next);
-            SCROLL.set(0);
-            SEL.set(0);
-            OPEN_PIN_GROUP.set(None);
-            GROUP_RENAME.set(None);
-            PIN_DRAG.set(None);
         }
         Act::PinGroupBackdrop => {
             commit_group_rename();
@@ -1386,20 +1377,14 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         WM_MOUSEWHEEL => {
             if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() {
                 let up = (wp >> 16) as i16 > 0;
-                let st = if grid() { GRID_COLS } else { 2 };
-                SCROLL.set(if up { SCROLL.get().saturating_sub(st) } else { (SCROLL.get() + st).min(scroll_max()) });
+                let max_y = max_scroll_y(start_layout(size(Kind::Start).0).content_h);
+                let cur = SCROLL_Y.get();
+                SCROLL_Y.set(if up { (cur - WHEEL_STEP).max(0) } else { (cur + WHEEL_STEP).min(max_y) });
                 InvalidateRect(hw, null(), 0);
             }
         }
-        WM_KEYDOWN if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && (wp == VK_DOWN as usize || wp == VK_UP as usize || grid() && (wp == VK_LEFT as usize || wp == VK_RIGHT as usize)) => {
-            // arrows move the row (the tile) Enter opens; the list scrolls to keep it in view
-            let n = start_item_count();
-            if n > 0 {
-                let st = if wp == VK_DOWN as usize || wp == VK_UP as usize { start_step() } else { 1 };
-                let s = if wp == VK_DOWN as usize || wp == VK_RIGHT as usize { (SEL.get() + st).min(n - 1) } else { SEL.get().saturating_sub(st) };
-                SEL.set(s);
-                let row = s - s % start_step(); // the grid scrolls by whole rows
-                SCROLL.set(SCROLL.get().min(row).max((row + start_step()).saturating_sub(start_rows())));
+        WM_KEYDOWN if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
+            if move_start_sel(size(Kind::Start).0, wp) {
                 InvalidateRect(hw, null(), 0);
             }
         }
@@ -1427,7 +1412,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 } else if k == Kind::Start && QUERY.with_borrow(|q| !q.is_empty()) {
                     QUERY.set(String::new()); // Esc clears the search first, the next one closes
                     QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
-                    SCROLL.set(0);
+                    SCROLL_Y.set(0);
                     SEL.set(0);
                 } else {
                     close();
@@ -1465,16 +1450,9 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 }
             } else if k == Kind::Start {
                 if c == 13 {
-                    if OPEN_PIN_GROUP.get().is_none() {
-                        let launched = if showing_pinned() {
-                            activate_pin_item(size(Kind::Start).0, SEL.get())
-                        } else {
-                            launch(SEL.get())
-                        };
-                        if launched {
-                            close();
-                            return 0;
-                        }
+                    if OPEN_PIN_GROUP.get().is_none() && activate_start_sel(size(Kind::Start).0) {
+                        close();
+                        return 0;
                     }
                 } else {
                     let mut changed = false;
@@ -1500,7 +1478,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                         GROUP_RENAME.set(None);
                         PIN_DRAG.set(None);
                         QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
-                        SCROLL.set(0);
+                        SCROLL_Y.set(0);
                         SEL.set(0);
                         find_loose_exes(hw);
                     }
@@ -1639,15 +1617,15 @@ mod tests {
             assert!(!hwnd.is_null());
             FH.set(hwnd);
             FLY.set(Some(Kind::Quick));
-            SCROLL.set(2);
+            SCROLL_Y.set(80);
             ValidateRect(hwnd, null());
             proc(hwnd, WM_MOUSEWHEEL, 120 << 16, 0);
-            assert_eq!(SCROLL.get(), 2);
+            assert_eq!(SCROLL_Y.get(), 80);
             assert_eq!(GetUpdateRect(hwnd, null_mut(), 0), 0);
 
             FLY.set(Some(Kind::Start));
             proc(hwnd, WM_MOUSEWHEEL, 120 << 16, 0);
-            assert_eq!(SCROLL.get(), 0);
+            assert_eq!(SCROLL_Y.get(), 0);
             assert_ne!(GetUpdateRect(hwnd, null_mut(), 0), 0);
             FH.set(null_mut());
             FLY.set(None);

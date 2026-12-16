@@ -576,6 +576,14 @@ fn lerp_rect(a: RECT, b: RECT, t: f32) -> RECT {
     RECT { left: lerp(a.left, b.left), top: lerp(a.top, b.top), right: lerp(a.right, b.right), bottom: lerp(a.bottom, b.bottom) }
 }
 
+fn tile_inset(rc: RECT) -> RECT {
+    RECT { left: rc.left + sc(4), top: rc.top + sc(3), right: rc.right - sc(4), bottom: rc.bottom - sc(3) }
+}
+
+fn subtle_hover() -> u32 {
+    if style().light() { mix(pal().bg, pal().dim, 0.09) } else { mix(pal().bg, pal().text, 0.06) }
+}
+
 unsafe fn draw_pin_tile(dc: HDC, rc: RECT, item: &crate::start_pins::StartItem, apps: &[AppEntry], card: u32, f_small: HFONT, f_txt: HFONT, px: i32) {
     match item {
         crate::start_pins::StartItem::App(path) => {
@@ -585,7 +593,7 @@ unsafe fn draw_pin_tile(dc: HDC, rc: RECT, item: &crate::start_pins::StartItem, 
                 DrawIconEx(dc, (rc.left + rc.right - px) / 2, rc.top + sc(12), ic, px, px, 0, null_mut(), DI_NORMAL);
             }
             SelectObject(dc, f_small);
-            text(dc, &app_name_for_path(apps, path), RECT { left: rc.left + sc(4), top: rc.top + sc(16) + px, right: rc.right - sc(4), bottom: rc.bottom - sc(4) }, pal().text, DT_CENTER);
+            text(dc, &app_name_for_path(apps, path), RECT { left: rc.left + sc(6), top: rc.top + sc(16) + px, right: rc.right - sc(6), bottom: rc.bottom - sc(6) }, pal().text, DT_CENTER);
             SelectObject(dc, f_txt);
         }
         crate::start_pins::StartItem::Group { name, apps: members } => {
@@ -608,13 +616,14 @@ unsafe fn draw_pin_tile(dc: HDC, rc: RECT, item: &crate::start_pins::StartItem, 
                 }
             }
             SelectObject(dc, f_small);
-            text(dc, name, RECT { left: rc.left + sc(4), top: box_rc.bottom + sc(4), right: rc.right - sc(4), bottom: rc.bottom - sc(4) }, pal().text, DT_CENTER);
+            text(dc, name, RECT { left: rc.left + sc(6), top: box_rc.bottom + sc(4), right: rc.right - sc(6), bottom: rc.bottom - sc(6) }, pal().text, DT_CENTER);
             SelectObject(dc, f_txt);
         }
     }
 }
 
-pub(super) unsafe fn paint_start(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_semi: HFONT, f_title: HFONT) {
+#[allow(clippy::too_many_arguments)]
+pub(super) unsafe fn paint_start(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_semi: HFONT, f_title: HFONT, f_label: HFONT) {
     let card = card();
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);
@@ -657,93 +666,152 @@ pub(super) unsafe fn paint_start(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
         text(dc, "›", RECT { left: sr.right - sc(36), right: sr.right - sc(12), ..sr }, pal().dim, DT_CENTER);
     }
 
-    let pinned_view = showing_pinned();
-    // Section header bar (hidden while typing a search query)
-    if q.is_empty() {
-        let hy = header_y();
-        SelectObject(dc, f_semi);
-        let heading = if pinned_view {
-            t!("Закреплённые", "Pinned", ja: "ピン留め済み", pt: "Fixados", zh: "已固定", es: "Anclados", de: "Angeheftet", fr: "Épinglés", tr: "Sabitlenenler", tw: "已釘選")
-        } else {
-            t!("Все приложения", "All apps", ja: "すべてのアプリ", pt: "Todos os apps", zh: "所有应用", es: "Todas las aplicaciones", de: "Alle Apps", fr: "Toutes les applications", tr: "Tüm uygulamalar", tw: "所有應用程式")
-        };
-        text(dc, heading, r(24, hy, w - 166, hy + 26), pal().text, DT_LEFT);
-        if let Some(&(br, ba)) = rs.iter().find(|(_, a)| *a == Act::StartPageToggle) {
-            surface(dc, br, card, sc(12));
-            g(ba, inset(br, 1), card, mix(card, pal().text, 0.08), sc(10));
-            SelectObject(dc, f_small);
-            let pill = if pinned_view {
-                format!("{} ›", t!("Все приложения", "All apps", ja: "すべてのアプリ", pt: "Todos os apps", zh: "所有应用", es: "Todas las aplicaciones", de: "Alle Apps", fr: "Toutes les applications", tr: "Tüm uygulamalar", tw: "所有應用程式"))
-            } else {
-                format!("‹ {}", t!("Назад", "Back", ja: "戻る", pt: "Voltar", zh: "返回", es: "Atrás", de: "Zurück", fr: "Retour", tr: "Geri", tw: "返回"))
-            };
-            text(dc, &pill, br, pal().text, DT_CENTER);
-        }
-        SelectObject(dc, f_txt);
-    }
-
     let px = icon_px();
     let active_drag = PIN_DRAG.get().filter(|d| d.active);
+    let drag_on = active_drag.is_some();
+    let layout = start_layout(w);
+    let sy = SCROLL_Y.get();
+    let vp_top = list_y();
+    let vp_bot = start_vp_bottom();
+    let hov = subtle_hover();
+    let f = filtered();
+    let pin_items = PIN_LAYOUT.lock().unwrap().items.clone();
+    let drop_preview = active_drag.and_then(|d| pin_drop_preview(w, d));
     let apps = APPS.lock().unwrap();
 
-    if pinned_view {
-        paint_pinned_grid(dc, w, &rs, &apps, card, f_small, f_txt, px, active_drag);
-    } else {
-        let f = filtered();
-        if f.is_empty() {
-            if q.is_empty() {
-                text(dc, t!("Здесь пока пусто", "Nothing here yet", ja: "まだ何もありません", pt: "Nada aqui ainda", zh: "这里还什么都没有", es: "Todavía no hay nada aquí", de: "Hier ist noch nichts", fr: "Rien pour le moment", tr: "Şimdilik burada bir şey yok", tw: "這裡還沒有任何項目"), r(24, list_y(), w - 24, list_y() + 30), pal().text, DT_LEFT);
-                text(dc, t!("Перетащите приложение или файл на кнопку «Пуск», чтобы добавить", "Drag an app or file onto the Start button to add it", ja: "スタート ボタンにアプリやファイルをドラッグして追加します", pt: "Arraste um app ou arquivo para o botão Iniciar para adicionar", zh: "把应用或文件拖到“开始”按钮即可添加", es: "Arrastra una aplicación o un archivo al botón Inicio para agregarlo", de: "Ziehen Sie eine App oder Datei auf die Start-Schaltfläche, um sie hinzuzufügen", fr: "Faites glisser une application ou un fichier sur le bouton Démarrer pour l’ajouter", tr: "Eklemek için bir uygulamayı veya dosyayı Başlat düğmesine sürükle", tw: "將應用程式或檔案拖曳到「開始」按鈕即可新增"), r(24, list_y() + 30, w - 24, list_y() + 58), pal().dim, DT_LEFT);
-                text(dc, t!("Или найдите приложение и добавьте его из меню по правой кнопке", "Or search an app and right-click it → Add to Start", ja: "またはアプリを検索し、右クリックして「スタートに追加」を選びます", pt: "Ou pesquise um app e use o menu do botão direito → Adicionar ao Iniciar", zh: "或者搜索应用，右键点击 → 添加到开始菜单", es: "O busca una aplicación y haz clic derecho → Agregar a Inicio", de: "Oder suchen Sie eine App und klicken Sie mit der rechten Maustaste darauf → Zu Start hinzufügen", fr: "Ou recherchez une application et faites un clic droit dessus → Ajouter à Démarrer", tr: "Ya da uygulamayı ara ve sağ tıkla → Başlat'a ekle", tw: "或搜尋應用程式並按一下右鍵 → 新增至「開始」"), r(24, list_y() + 58, w - 24, list_y() + 86), pal().dim, DT_LEFT);
-            } else {
-                text(dc, t!("Приложения не найдены", "No apps found", ja: "アプリが見つかりません", pt: "Nenhum app encontrado", zh: "未找到应用", es: "No se encontraron aplicaciones", de: "Keine Apps gefunden", fr: "Aucune application trouvée", tr: "Uygulama bulunamadı", tw: "找不到應用程式"), r(24, list_y(), w - 24, list_y() + 40), pal().dim, DT_LEFT);
-            }
-        }
-        for (rc, a) in &rs {
-            let Act::App(i) = *a else { continue };
-            // the list is reloaded on a background thread: an index from a moment ago may be gone
-            let Some(app) = f.get(i).and_then(|&ai| apps.get(ai)) else { continue };
-            // the row that was just pinned pulses in the accent colour for a moment
-            let pulse = JUST.with_borrow(|j| {
-                let age = now_ms().saturating_sub(j.1) as f32 / 1200.0;
-                if age < 1.0 && !j.0.is_empty() && app.path == wide(&j.0) { (1.0 - age) * (1.0 - age) } else { 0.0 }
-            });
-            let sel = i == SEL.get(); // what Enter opens
-            if pulse > 0.0 || sel {
-                BUSY.set(BUSY.get() || pulse > 0.0);
-                fill(dc, *rc, mix(if sel { mix(pal().bg, pal().accent, 0.14) } else { pal().bg }, pal().accent, 0.45 * pulse), sc(8));
-            }
-            g(*a, *rc, if sel { mix(pal().bg, pal().accent, 0.14) } else { pal().bg }, if sel { mix(pal().hover, pal().accent, 0.18) } else { pal().hover }, sc(8));
-            let tile = grid(); // icon on top, the name under it
-            if sel && !tile {
-                fill(dc, RECT { left: rc.left, top: rc.top + sc(10), right: rc.left + sc(3), bottom: rc.bottom - sc(10) }, pal().accent, sc(3));
-            }
-            let folder = app.path_str.strip_prefix(GROUP);
-            if folder.is_some() {
-                SelectObject(dc, f_glyph);
-                let at = if tile { RECT { top: rc.top + sc(8), bottom: rc.top + sc(16) + px, ..*rc } } else { RECT { left: rc.left + sc(8), right: rc.left + sc(44), ..*rc } };
-                text(dc, if folder == Some(OPEN_GROUP.lock().unwrap().as_str()) { "\u{E70D}" } else { "\u{E8B7}" }, at, pal().accent, DT_CENTER);
-                SelectObject(dc, f_txt);
-            } else {
-                let ic = cached_icon(&app.path, px);
-                if !ic.is_null() {
-                    let (ix, iy) = if tile { ((rc.left + rc.right - px) / 2, rc.top + sc(12)) } else { (rc.left + sc(13), (rc.top + rc.bottom - px) / 2) };
-                    DrawIconEx(dc, ix, iy, ic, px, px, 0, null_mut(), DI_NORMAL); // at its loaded size: no stretching
-                }
-            }
-            if tile {
-                SelectObject(dc, f_small);
-                text(dc, &app.name, RECT { left: rc.left + sc(4), top: rc.top + sc(16) + px, right: rc.right - sc(4), bottom: rc.bottom - sc(4) }, pal().text, DT_CENTER);
-                SelectObject(dc, f_txt);
-                continue;
-            }
-            text(dc, &app.name, RECT { left: rc.left + sc(52), top: rc.top, right: rc.right - sc(110), bottom: rc.bottom }, pal().text, DT_LEFT);
-            SelectObject(dc, f_small);
-            let kind = if sel && !q.is_empty() { "Enter ↵" } else if app.is_store { t!("Приложение", "App", ja: "アプリ", pt: "App", zh: "应用", es: "Aplicación", fr: "Application", tr: "Uygulama", tw: "應用程式") } else { "" };
-            text(dc, kind, RECT { left: rc.right - sc(110), top: rc.top, right: rc.right - sc(14), bottom: rc.bottom }, pal().dim, DT_RIGHT);
-            SelectObject(dc, f_txt);
+    // Single scrollable viewport clipped cleanly between search/banner and power footer.
+    let saved = SaveDC(dc);
+    IntersectClipRect(dc, 0, sc(vp_top), sc(w), sc(vp_bot));
+
+    if layout.pin_count == 0 && layout.app_count == 0 {
+        if q.is_empty() {
+            text(dc, t!("Здесь пока пусто", "Nothing here yet", ja: "まだ何もありません", pt: "Nada aqui ainda", zh: "这里还什么都没有", es: "Todavía no hay nada aquí", de: "Hier ist noch nichts", fr: "Rien pour le moment", tr: "Şimdilik burada bir şey yok", tw: "這裡還沒有任何項目"), r(24, vp_top + START_HEADER_H, w - 24, vp_top + START_HEADER_H + 30), pal().text, DT_LEFT);
+            text(dc, t!("Перетащите приложение или файл на кнопку «Пуск», чтобы добавить", "Drag an app or file onto the Start button to add it", ja: "スタート ボタンにアプリやファイルをドラッグして追加します", pt: "Arraste um app ou arquivo para o botão Iniciar para adicionar", zh: "把应用或文件拖到“开始”按钮即可添加", es: "Arrastra una aplicación o un archivo al botón Inicio para agregarlo", de: "Ziehen Sie eine App oder Datei auf die Start-Schaltfläche, um sie hinzuzufügen", fr: "Faites glisser une application ou un fichier sur le bouton Démarrer pour l’ajouter", tr: "Eklemek için bir uygulamayı veya dosyayı Başlat düğmesine sürükle", tw: "將應用程式或檔案拖曳到「開始」按鈕即可新增"), r(24, vp_top + START_HEADER_H + 30, w - 24, vp_top + START_HEADER_H + 58), pal().dim, DT_LEFT);
+            text(dc, t!("Или найдите приложение и добавьте его из меню по правой кнопке", "Or search an app and right-click it → Add to Start", ja: "またはアプリを検索し、右クリックして「スタートに追加」を選びます", pt: "Ou pesquise um app e use o menu do botão direito → Adicionar ao Iniciar", zh: "或者搜索应用，右键点击 → 添加到开始菜单", es: "O busca una aplicación y haz clic derecho → Agregar a Inicio", de: "Oder suchen Sie eine App und klicken Sie mit der rechten Maustaste darauf → Zu Start hinzufügen", fr: "Ou recherchez une application et faites un clic droit dessus → Ajouter à Démarrer", tr: "Ya da uygulamayı ara ve sağ tıkla → Başlat'a ekle", tw: "或搜尋應用程式並按一下右鍵 → 新增至「開始」"), r(24, vp_top + START_HEADER_H + 58, w - 24, vp_top + START_HEADER_H + 86), pal().dim, DT_LEFT);
+        } else {
+            text(dc, t!("Приложения не найдены", "No apps found", ja: "アプリが見つかりません", pt: "Nenhum app encontrado", zh: "未找到应用", es: "No se encontraron aplicaciones", de: "Keine Apps gefunden", fr: "Aucune application trouvée", tr: "Uygulama bulunamadı", tw: "找不到應用程式"), r(24, vp_top, w - 24, vp_top + 40), pal().dim, DT_LEFT);
         }
     }
+
+    for node in &layout.nodes {
+        match node {
+            StartNode::SectionHeader { text: heading, top, bottom } => {
+                let rc = start_node_rect(24, *top + 2, w - 24, *bottom - 6, sy);
+                if rc.bottom <= sc(vp_top) || rc.top >= sc(vp_bot) {
+                    continue;
+                }
+                SelectObject(dc, f_semi);
+                text(dc, heading, rc, pal().text, DT_LEFT);
+                SelectObject(dc, f_txt);
+            }
+            StartNode::LetterHeader { label, top, bottom } => {
+                let rc = start_node_rect(24, *top, w - 24, *bottom, sy);
+                if rc.bottom <= sc(vp_top) || rc.top >= sc(vp_bot) {
+                    continue;
+                }
+                SelectObject(dc, f_label);
+                text(dc, label, rc, pal().dim, DT_LEFT);
+                SelectObject(dc, f_txt);
+            }
+            StartNode::PinTile { idx, left, top, right, bottom } => {
+                let rc = start_node_rect(*left, *top, *right, *bottom, sy);
+                if rc.bottom <= sc(vp_top) || rc.top >= sc(vp_bot) {
+                    continue;
+                }
+                let Some(item) = pin_items.get(*idx) else { continue };
+                let box_rc = tile_inset(rc);
+                if active_drag.is_some_and(|d| d.src == PinDragSrc::Top(*idx)) {
+                    fill(dc, box_rc, mix(pal().bg, pal().text, 0.04), sc(8));
+                    continue;
+                }
+                let pulse = match item {
+                    crate::start_pins::StartItem::App(path) => JUST.with_borrow(|j| {
+                        let age = now_ms().saturating_sub(j.1) as f32 / 1200.0;
+                        if age < 1.0 && !j.0.is_empty() && path.eq_ignore_ascii_case(&j.0) { (1.0 - age) * (1.0 - age) } else { 0.0 }
+                    }),
+                    _ => 0.0,
+                };
+                let sel = *idx == SEL.get() && OPEN_PIN_GROUP.get().is_none();
+                let base = if sel { mix(pal().bg, pal().accent, 0.12) } else { pal().bg };
+                if pulse > 0.0 || sel {
+                    BUSY.set(BUSY.get() || pulse > 0.0);
+                    fill(dc, box_rc, mix(base, pal().accent, 0.45 * pulse), sc(8));
+                }
+                let is_hot = !drag_on && over == Some(Act::PinItem(*idx));
+                glow(dc, 2_000_000 + *idx as i32, is_hot, box_rc, base, if sel { mix(hov, pal().accent, 0.16) } else { hov }, sc(8));
+                draw_pin_tile(dc, rc, item, &apps, card, f_small, f_txt, px);
+            }
+            StartNode::AppRow { idx, left, top, right, bottom, tile } => {
+                let rc = start_node_rect(*left, *top, *right, *bottom, sy);
+                if rc.bottom <= sc(vp_top) || rc.top >= sc(vp_bot) {
+                    continue;
+                }
+                let Some(app) = f.get(*idx).and_then(|&ai| apps.get(ai)) else { continue };
+                let box_rc = if *tile { tile_inset(rc) } else { rc };
+                let pulse = JUST.with_borrow(|j| {
+                    let age = now_ms().saturating_sub(j.1) as f32 / 1200.0;
+                    if age < 1.0 && !j.0.is_empty() && app.path == wide(&j.0) { (1.0 - age) * (1.0 - age) } else { 0.0 }
+                });
+                let sel = (layout.pin_count + *idx) == SEL.get() && OPEN_PIN_GROUP.get().is_none();
+                let base = if sel { mix(pal().bg, pal().accent, 0.12) } else { pal().bg };
+                if pulse > 0.0 || sel {
+                    BUSY.set(BUSY.get() || pulse > 0.0);
+                    fill(dc, box_rc, mix(base, pal().accent, 0.45 * pulse), sc(8));
+                }
+                let is_hot = !drag_on && over == Some(Act::App(*idx));
+                glow(dc, 3_000_000 + *idx as i32, is_hot, box_rc, base, if sel { mix(hov, pal().accent, 0.16) } else { hov }, sc(8));
+                if sel && !*tile {
+                    fill(dc, RECT { left: rc.left, top: rc.top + sc(10), right: rc.left + sc(3), bottom: rc.bottom - sc(10) }, pal().accent, sc(3));
+                }
+                let folder = app.path_str.strip_prefix(GROUP);
+                if folder.is_some() {
+                    SelectObject(dc, f_glyph);
+                    let at = if *tile { RECT { top: rc.top + sc(8), bottom: rc.top + sc(16) + px, ..rc } } else { RECT { left: rc.left + sc(8), right: rc.left + sc(44), ..rc } };
+                    text(dc, if folder == Some(OPEN_GROUP.lock().unwrap().as_str()) { "\u{E70D}" } else { "\u{E8B7}" }, at, pal().accent, DT_CENTER);
+                    SelectObject(dc, f_txt);
+                } else {
+                    let ic = cached_icon(&app.path, px);
+                    if !ic.is_null() {
+                        let (ix, iy) = if *tile { ((rc.left + rc.right - px) / 2, rc.top + sc(12)) } else { (rc.left + sc(13), (rc.top + rc.bottom - px) / 2) };
+                        DrawIconEx(dc, ix, iy, ic, px, px, 0, null_mut(), DI_NORMAL); // at its loaded size: no stretching
+                    }
+                }
+                if *tile {
+                    SelectObject(dc, f_small);
+                    text(dc, &app.name, RECT { left: rc.left + sc(6), top: rc.top + sc(16) + px, right: rc.right - sc(6), bottom: rc.bottom - sc(6) }, pal().text, DT_CENTER);
+                    SelectObject(dc, f_txt);
+                    continue;
+                }
+                text(dc, &app.name, RECT { left: rc.left + sc(52), top: rc.top, right: rc.right - sc(110), bottom: rc.bottom }, pal().text, DT_LEFT);
+                SelectObject(dc, f_small);
+                let kind = if sel && !q.is_empty() { "Enter ↵" } else if app.is_store { t!("Приложение", "App", ja: "アプリ", pt: "App", zh: "应用", es: "Aplicación", fr: "Application", tr: "Uygulama", tw: "應用程式") } else { "" };
+                text(dc, kind, RECT { left: rc.right - sc(110), top: rc.top, right: rc.right - sc(14), bottom: rc.bottom }, pal().dim, DT_RIGHT);
+                SelectObject(dc, f_txt);
+            }
+        }
+    }
+
+    if let Some((target, action, target_rc)) = drop_preview {
+        let is_noop = active_drag.is_some_and(|d| {
+            d.src == PinDragSrc::Top(target) || matches!(d.src, PinDragSrc::Top(from) if action == crate::start_pins::DropAction::Reorder(from))
+        });
+        if !is_noop {
+            match action {
+                crate::start_pins::DropAction::StackOn(_) => {
+                    let ac = pal().accent;
+                    let ac_rgb = (ac & 255) << 16 | (ac & 0xFF00) | (ac >> 16 & 255);
+                    fill_outline_alpha(dc, inset(target_rc, sc(4)), 0x2600_0000 | ac_rgb, 0xCC00_0000 | ac_rgb, sc(2).max(1) as f32, sc(8));
+                }
+                crate::start_pins::DropAction::Reorder(_) => {
+                    if let Some(d) = active_drag {
+                        paint_drop_bar(dc, target_rc, d.cur.0);
+                    }
+                }
+            }
+        }
+    }
+
+    RestoreDC(dc, saved);
 
     // Footer: power buttons and hint line
     for (rc, a) in &rs {
@@ -772,22 +840,22 @@ pub(super) unsafe fn paint_start(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
     text(dc, &hint, r(24, h - 52, w - 200, h - 12), pal().dim, DT_LEFT);
 
     // Open Pinned Group overlay card + 140ms ease() expand animation
-    if pinned_view {
+    if q.is_empty() {
         paint_open_group(dc, w, h, &apps, card, f_small, f_txt, f_title, px, active_drag);
     }
 
     // Floating ghost tile for active drag-and-drop
-    if pinned_view {
+    if q.is_empty() {
         if let Some(d) = active_drag {
             let dragged_item = match d.src {
-                PinDragSrc::Top(idx) => PIN_LAYOUT.lock().unwrap().items.get(idx).cloned(),
-                PinDragSrc::Member { group, member } => PIN_LAYOUT.lock().unwrap().items.get(group).and_then(|it| match it {
+                PinDragSrc::Top(idx) => pin_items.get(idx).cloned(),
+                PinDragSrc::Member { group, member } => pin_items.get(group).and_then(|it| match it {
                     crate::start_pins::StartItem::Group { apps, .. } => apps.get(member).map(|p| crate::start_pins::StartItem::App(p.clone())),
                     _ => None,
                 }),
             };
             if let Some(item) = dragged_item {
-                let (gw, gh) = (sc(86), sc(GRID_H));
+                let (gw, gh) = (sc(86), sc(PIN_H));
                 let ghost = RECT { left: d.cur.0 - gw / 2, top: d.cur.1 - gh / 2, right: d.cur.0 + gw / 2, bottom: d.cur.1 + gh / 2 };
                 fill_alpha(dc, RECT { left: ghost.left - sc(2), top: ghost.top + sc(4), right: ghost.right + sc(2), bottom: ghost.bottom + sc(8) }, 0x5500_0000, sc(12));
                 surface(dc, ghost, mix(card, pal().accent, 0.14), sc(10));
@@ -799,62 +867,17 @@ pub(super) unsafe fn paint_start(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
 
 unsafe fn paint_drop_bar(dc: HDC, rc: RECT, cur_x: i32) {
     let bar_w = sc(3).max(2);
-    let bx = if cur_x < (rc.left + rc.right) / 2 { rc.left } else { rc.right - bar_w };
-    fill(dc, RECT { left: bx, top: rc.top + sc(8), right: bx + bar_w, bottom: rc.bottom - sc(8) }, pal().accent, bar_w);
-}
-
-#[allow(clippy::too_many_arguments)]
-unsafe fn paint_pinned_grid(dc: HDC, w: i32, rs: &[(RECT, Act)], apps: &[AppEntry], card: u32, f_small: HFONT, f_txt: HFONT, px: i32, active_drag: Option<PinDrag>) {
-    let over = OVER.get();
-    let pin_items = PIN_LAYOUT.lock().unwrap().items.clone();
-    let drop_preview = active_drag.and_then(|d| pin_drop_preview(w, d));
-    for (rc, a) in rs {
-        let Act::PinItem(idx) = *a else { continue };
-        let Some(item) = pin_items.get(idx) else { continue };
-        if active_drag.is_some_and(|d| d.src == PinDragSrc::Top(idx)) {
-            fill(dc, inset(*rc, sc(4)), mix(pal().bg, pal().text, 0.04), sc(8));
-            continue;
-        }
-        let pulse = match item {
-            crate::start_pins::StartItem::App(path) => JUST.with_borrow(|j| {
-                let age = now_ms().saturating_sub(j.1) as f32 / 1200.0;
-                if age < 1.0 && !j.0.is_empty() && path.eq_ignore_ascii_case(&j.0) { (1.0 - age) * (1.0 - age) } else { 0.0 }
-            }),
-            _ => 0.0,
-        };
-        let sel = idx == SEL.get() && OPEN_PIN_GROUP.get().is_none();
-        if pulse > 0.0 || sel {
-            BUSY.set(BUSY.get() || pulse > 0.0);
-            fill(dc, *rc, mix(if sel { mix(pal().bg, pal().accent, 0.14) } else { pal().bg }, pal().accent, 0.45 * pulse), sc(8));
-        }
-        glow(dc, rc.top * 4096 + rc.left + 1_000_000, over == Some(*a), *rc, if sel { mix(pal().bg, pal().accent, 0.14) } else { pal().bg }, if sel { mix(pal().hover, pal().accent, 0.18) } else { pal().hover }, sc(8));
-        draw_pin_tile(dc, *rc, item, apps, card, f_small, f_txt, px);
-    }
-    if let Some((target, action, target_rc)) = drop_preview {
-        let is_noop = active_drag.is_some_and(|d| {
-            d.src == PinDragSrc::Top(target) || matches!(d.src, PinDragSrc::Top(from) if action == crate::start_pins::DropAction::Reorder(from))
-        });
-        if !is_noop {
-            match action {
-                crate::start_pins::DropAction::StackOn(_) => {
-                    let ac = pal().accent;
-                    let argb = 0x3800_0000 | (ac & 255) << 16 | (ac & 0xFF00) | (ac >> 16 & 255);
-                    fill_alpha(dc, inset(target_rc, sc(2)), argb, sc(10));
-                }
-                crate::start_pins::DropAction::Reorder(_) => {
-                    if let Some(d) = active_drag {
-                        paint_drop_bar(dc, target_rc, d.cur.0);
-                    }
-                }
-            }
-        }
-    }
+    let bar_h = sc(46).min((rc.bottom - rc.top - sc(12)).max(sc(16)));
+    let cy = (rc.top + rc.bottom) / 2;
+    let bx = if cur_x < (rc.left + rc.right) / 2 { rc.left - sc(1) } else { rc.right - sc(2) };
+    fill(dc, RECT { left: bx, top: cy - bar_h / 2, right: bx + bar_w, bottom: cy + bar_h / 2 }, pal().accent, bar_w);
 }
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32, f_small: HFONT, f_txt: HFONT, f_title: HFONT, px: i32, active_drag: Option<PinDrag>) {
     let Some((og, gname, members)) = open_group_snapshot() else { return };
     let over = OVER.get();
+    let drag_on = active_drag.is_some();
     let raw_t = (now_ms().saturating_sub(og.t0) as f32 / GROUP_ANIM_MS).clamp(0.0, 1.0);
     let p = ease(raw_t);
     if raw_t < 1.0 {
@@ -889,7 +912,7 @@ unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32
         }
         BUSY.set(true);
     } else {
-        glow(dc, title_rc.top * 4096 + title_rc.left + 1_000_000, over == Some(Act::PinGroupTitle), title_rc, card, mix(card, pal().text, 0.06), sc(8));
+        glow(dc, title_rc.top * 4096 + title_rc.left + 1_000_000, !drag_on && over == Some(Act::PinGroupTitle), title_rc, card, mix(card, pal().text, 0.06), sc(8));
         SelectObject(dc, f_title);
         text(dc, &gname, title_rc, pal().text, DT_CENTER);
     }
@@ -899,12 +922,13 @@ unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32
         if mrc.bottom > target.bottom {
             break;
         }
+        let box_rc = tile_inset(mrc);
         let dragging_this = active_drag.is_some_and(|d| d.src == PinDragSrc::Member { group: og.idx, member: j });
         if dragging_this {
-            fill(dc, inset(mrc, sc(4)), mix(card, pal().text, 0.05), sc(8));
+            fill(dc, box_rc, mix(card, pal().text, 0.05), sc(8));
             continue;
         }
-        glow(dc, mrc.top * 4096 + mrc.left + 1_000_000, over == Some(Act::PinGroupMember(j)), mrc, card, mix(card, pal().text, 0.07), sc(8));
+        glow(dc, 4_000_000 + j as i32, !drag_on && over == Some(Act::PinGroupMember(j)), box_rc, card, mix(card, pal().text, 0.06), sc(8));
         let item = crate::start_pins::StartItem::App(mpath.clone());
         draw_pin_tile(dc, mrc, &item, apps, card, f_small, f_txt, px);
         if let Some(d) = active_drag {
