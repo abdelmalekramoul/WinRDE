@@ -183,6 +183,7 @@ static VSYNC_HW: AtomicIsize = AtomicIsize::new(0);
 static VSYNC_WAKE: OnceLock<std::sync::Arc<(Mutex<()>, Condvar)>> = OnceLock::new();
 
 fn vsync_loop(wake: &(Mutex<()>, Condvar)) {
+    let mut last = std::time::Instant::now();
     loop {
         {
             let mut g = wake.0.lock().unwrap();
@@ -190,10 +191,18 @@ fn vsync_loop(wake: &(Mutex<()>, Condvar)) {
                 g = wake.1.wait(g).unwrap();
             }
         }
-        let ok = unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() } == 0;
-        if !ok {
-            std::thread::sleep(std::time::Duration::from_millis(8));
+        loop {
+            let ok = unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() } == 0;
+            if !ok {
+                std::thread::sleep(std::time::Duration::from_millis(16));
+                break;
+            }
+            // Cap to an exact VSync divisor (~60-72 FPS) so 144/165/240Hz monitors do not burn 3-4x CPU on GDI repaints.
+            if VSYNC_HW.load(Acquire) == 0 || last.elapsed() >= std::time::Duration::from_millis(13) {
+                break;
+            }
         }
+        last = std::time::Instant::now();
         let h = VSYNC_HW.load(Acquire) as HWND;
         // InvalidateRect uses low-priority QS_PAINT so mouse/keyboard input is never starved by VSync repaints.
         if !h.is_null() && unsafe { InvalidateRect(h, null(), 0) } == 0 {
@@ -900,6 +909,7 @@ pub fn close() {
         GHOST.set((h, now_ms(), FIN.get()));
         vsync_set(null_mut(), false);
         KillTimer(h, 1);
+        KillTimer(h, 7);
         SetTimer(h, 3, 15, None);
     }
 }
@@ -1470,6 +1480,9 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     close();
                 }
             }
+        }
+        WM_TIMER if wp == 7 => {
+            InvalidateRect(hw, null(), 0); // 530ms group-rename caret blink (no VSync spin)
         }
         WM_DROPFILES => on_files(hw, wp as HDROP),
         WM_TIMER => {
