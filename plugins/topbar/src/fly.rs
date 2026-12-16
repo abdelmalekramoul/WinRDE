@@ -57,10 +57,70 @@ enum Act {
     NoteOpen(u32), // read it in full (#339)
     NoteClear,
     App(usize), // index into the filtered list
+    PinItem(usize), // top-level Pinned Start App or Pinned Group index
+    PinGroupBackdrop, // dimmed area behind an open Pinned Group card
+    PinGroupCard, // empty area inside an open Pinned Group card
+    PinGroupTitle, // editable group title inside an open Pinned Group card
+    PinGroupMember(usize), // member tile inside an open Pinned Group card
     Power(u8),  // 0 lock, 1 sleep, 2 restart, 3 shut down
     Media(u8),  // quick settings' player: 0 previous, 1 play / pause, 2 next
     Keyboard,   // the on-screen keyboard button in the Start search field
     Store,      // the mod store banner, always at the top of Start
+}
+
+#[derive(Clone, Copy)]
+struct OpenPinGroup {
+    idx: usize,
+    from: RECT,
+    t0: std::time::Instant,
+}
+
+#[derive(Clone)]
+struct GroupRename {
+    buf: String,
+    cursor: usize,
+    anchor: usize,
+    dragging: bool,
+}
+
+impl GroupRename {
+    fn sel_range(&self) -> (usize, usize) {
+        let len = self.buf.chars().count();
+        let (a, c) = (self.anchor.min(len), self.cursor.min(len));
+        (a.min(c), a.max(c))
+    }
+
+    fn has_sel(&self) -> bool {
+        let (lo, hi) = self.sel_range();
+        lo < hi
+    }
+
+    fn delete_sel(&mut self) -> bool {
+        let (lo, hi) = self.sel_range();
+        if lo >= hi {
+            return false;
+        }
+        let (lb, hb) = (char_byte_idx(&self.buf, lo), char_byte_idx(&self.buf, hi));
+        self.buf.drain(lb..hb);
+        self.cursor = lo;
+        self.anchor = lo;
+        true
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PinDragSrc {
+    Top(usize),
+    Member { group: usize, member: usize },
+}
+
+#[derive(Clone, Copy)]
+struct PinDrag {
+    src: PinDragSrc,
+    down: (i32, i32),
+    cur: (i32, i32),
+    active: bool,
+    dirty: bool,
 }
 
 struct Net {
@@ -115,9 +175,51 @@ const READS_READY: u32 = WM_APP + 1;
 const WIFI_CHANGED: u32 = WM_APP + 2;
 const BRIGHTNESS_CHANGED: u32 = WM_APP + 3;
 static READ_TARGET: AtomicIsize = AtomicIsize::new(0);
+#[cfg(test)]
 const ROWS: usize = 10;
 const WM_APP_ICON: u32 = WM_APP + 20;
 const WM_APP_APPS: u32 = WM_APP + 21;
+static VSYNC_HW: AtomicIsize = AtomicIsize::new(0);
+static VSYNC_WAKE: OnceLock<std::sync::Arc<(Mutex<()>, Condvar)>> = OnceLock::new();
+
+fn vsync_loop(wake: &(Mutex<()>, Condvar)) {
+    loop {
+        {
+            let mut g = wake.0.lock().unwrap();
+            while VSYNC_HW.load(Acquire) == 0 {
+                g = wake.1.wait(g).unwrap();
+            }
+        }
+        let ok = unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() } == 0;
+        if !ok {
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+        let h = VSYNC_HW.load(Acquire) as HWND;
+        // InvalidateRect uses low-priority QS_PAINT so mouse/keyboard input is never starved by VSync repaints.
+        if !h.is_null() && unsafe { InvalidateRect(h, null(), 0) } == 0 {
+            VSYNC_HW.store(0, Release);
+        }
+    }
+}
+
+/// Drives flyout animations on DWM VSync instead of SetTimer's 15.6ms tick; sleeps on a Condvar when idle (0% CPU).
+pub(super) fn vsync_set(hw: HWND, active: bool) {
+    if !active {
+        VSYNC_HW.store(0, Release);
+        return;
+    }
+    let target = hw as isize;
+    if VSYNC_HW.swap(target, Release) != target {
+        let wake = VSYNC_WAKE.get_or_init(|| {
+            let p = std::sync::Arc::new((Mutex::new(()), Condvar::new()));
+            let q = p.clone();
+            let _ = std::thread::Builder::new().name("topbar-vsync".into()).spawn(move || vsync_loop(&q));
+            p
+        });
+        let _g = wake.0.lock().unwrap();
+        wake.1.notify_one();
+    }
+}
 const ICON_CACHE_CAP: usize = 1024; // every Start entry is pre-warmed now: the cache must hold the whole list
 
 struct IconQueue {
@@ -155,11 +257,15 @@ thread_local! {
     static PINNED_GEN: Cell<u64> = const { Cell::new(0) };
     static OPEN_GROUP_GEN: Cell<u64> = const { Cell::new(0) };
     static FILTER_CACHE: RefCell<Option<((u64, u64, u64, u64), Vec<usize>)>> = const { RefCell::new(None) };
-    static SCROLL: Cell<usize> = const { Cell::new(0) };
+    static SCROLL_Y: Cell<i32> = const { Cell::new(0) };
     static SELALL: Cell<bool> = const { Cell::new(false) }; // Ctrl+A in the search: the next key replaces the query
     static ICONS: RefCell<HashMap<Vec<u16>, HICON>> = RefCell::new(HashMap::new()); // by path: the app list is reloaded and reordered
     static ICON_RETRY: RefCell<HashSet<Vec<u16>>> = RefCell::new(HashSet::new()); // paths whose icon failed once: retried once
     static SEL: Cell<usize> = const { Cell::new(0) }; // Start: the row Enter opens (arrow keys move it)
+    static OPEN_PIN_GROUP: Cell<Option<OpenPinGroup>> = const { Cell::new(None) };
+    static GROUP_RENAME: RefCell<Option<GroupRename>> = const { RefCell::new(None) };
+    static PIN_DRAG: Cell<Option<PinDrag>> = const { Cell::new(None) };
+    static TILE_GLIDE: RefCell<HashMap<String, (f32, f32, std::time::Instant)>> = RefCell::new(HashMap::new());
     static OVER: Cell<Option<Act>> = const { Cell::new(None) };
     static DRAG: Cell<u8> = const { Cell::new(0) }; // 0 none, 1 volume slider, 2 brightness slider
     static MENU_X: Cell<i32> = const { Cell::new(0) };
@@ -316,7 +422,7 @@ fn flip_layout(q: &str) -> String {
 
 // ---------- apps pinned to the Start panel (empty at first; added from right-click menus) ----------
 
-static PINNED: Mutex<Vec<String>> = Mutex::new(Vec::new()); // paths of .lnk / .exe files, in the order they were added
+static PIN_LAYOUT: Mutex<crate::start_pins::PinLayout> = Mutex::new(crate::start_pins::PinLayout { items: Vec::new() });
 
 fn wstr(w: &[u16]) -> String {
     String::from_utf16_lossy(&w[..w.iter().position(|&c| c == 0).unwrap_or(w.len())])
@@ -467,16 +573,243 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
             v
         }
         Kind::Start => {
-            let f = filtered();
-            let s = SCROLL.get();
-            let mut v: Vec<_> = (0..start_rows()).filter(|i| s + i < f.len()).map(|i| (app_rect(w, i), Act::App(s + i))).collect();
+            let layout = start_layout(w);
+            let sy = SCROLL_Y.get();
+            let query_empty = QUERY.with_borrow(|q| q.is_empty());
+            let mut v = Vec::new();
+            for node in &layout.nodes {
+                match *node {
+                    StartNode::PinTile { idx, left, top, right, bottom } => {
+                        if let Some(rc) = clip_to_vp(start_node_rect(left, top, right, bottom, sy)) {
+                            v.push((rc, Act::PinItem(idx)));
+                        }
+                    }
+                    StartNode::AppRow { idx, left, top, right, bottom, .. } => {
+                        if let Some(rc) = clip_to_vp(start_node_rect(left, top, right, bottom, sy)) {
+                            v.push((rc, Act::App(idx)));
+                        }
+                    }
+                    StartNode::SectionHeader { .. } | StartNode::LetterHeader { .. } => {}
+                }
+            }
             if crate::opt(crate::Opt::NoStore) == 0 {
                 v.push((r(20, 66, w - 20, 118), Act::Store));
             }
             v.extend((0..4u8).map(|i| (r(w - 16 - 4 * 44 + 44 * i as i32, h - 52, w - 16 - 4 * 44 + 44 * (i as i32 + 1) - 4, h - 12), Act::Power(i))));
             v.push((r(w - 58, 24, w - 26, 52), Act::Keyboard)); // inside the search field, at its right end
+            if query_empty {
+                if let Some((_, _, members)) = open_group_snapshot() {
+                    let card = group_card_rect(w, h, members.len());
+                    v.push((r(0, 0, w, h), Act::PinGroupBackdrop));
+                    v.push((card, Act::PinGroupCard));
+                    v.push((group_title_rect(card), Act::PinGroupTitle));
+                    for j in 0..members.len() {
+                        let mrc = group_member_rect(card, j);
+                        if mrc.bottom <= card.bottom {
+                            v.push((mrc, Act::PinGroupMember(j)));
+                        }
+                    }
+                }
+            }
             v
         }
+    }
+}
+
+fn char_byte_idx(s: &str, ci: usize) -> usize {
+    s.char_indices().nth(ci).map_or(s.len(), |(b, _)| b)
+}
+
+unsafe fn group_rename_hit_char(hw: HWND, title_rc: RECT, buf: &str, x: i32) -> usize {
+    let dc = GetDC(hw);
+    if dc.is_null() {
+        return buf.chars().count();
+    }
+    let face = wide(ui_face());
+    let f = CreateFontW(-sc(15), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
+    let old = SelectObject(dc, f);
+    let inner_l = title_rc.left + sc(10);
+    let inner_r = title_rc.right - sc(10);
+    let mut full_rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    if !buf.is_empty() {
+        DrawTextW(dc, wide(buf).as_ptr(), -1, &mut full_rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    let tx = ((inner_l + inner_r - full_rc.right) / 2).max(inner_l);
+    let rel = x - tx;
+    let count = buf.chars().count();
+    let mut best = count;
+    let mut prev_w = 0;
+    for i in 0..=count {
+        let w = if i == 0 {
+            0
+        } else {
+            let b = char_byte_idx(buf, i);
+            let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            DrawTextW(dc, wide(&buf[..b]).as_ptr(), -1, &mut rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+            rc.right
+        };
+        if i > 0 && rel < (prev_w + w) / 2 {
+            best = i - 1;
+            break;
+        }
+        prev_w = w;
+    }
+    SelectObject(dc, old);
+    DeleteObject(f);
+    ReleaseDC(hw, dc);
+    best
+}
+
+unsafe fn handle_group_rename_key(wp: usize) -> bool {
+    let shift = GetKeyState(VK_SHIFT as i32) < 0;
+    GROUP_RENAME.with_borrow_mut(|slot| {
+        let Some(r) = slot.as_mut() else { return false };
+        let len = r.buf.chars().count();
+        r.cursor = r.cursor.min(len);
+        r.anchor = r.anchor.min(len);
+        match wp as u16 {
+            VK_LEFT => {
+                if !shift && r.has_sel() {
+                    r.cursor = r.sel_range().0;
+                } else {
+                    r.cursor = r.cursor.saturating_sub(1);
+                }
+                if !shift {
+                    r.anchor = r.cursor;
+                }
+                true
+            }
+            VK_RIGHT => {
+                if !shift && r.has_sel() {
+                    r.cursor = r.sel_range().1;
+                } else {
+                    r.cursor = (r.cursor + 1).min(len);
+                }
+                if !shift {
+                    r.anchor = r.cursor;
+                }
+                true
+            }
+            VK_HOME => {
+                r.cursor = 0;
+                if !shift {
+                    r.anchor = 0;
+                }
+                true
+            }
+            VK_END => {
+                r.cursor = len;
+                if !shift {
+                    r.anchor = len;
+                }
+                true
+            }
+            VK_DELETE => {
+                if !r.delete_sel() && r.cursor < len {
+                    let b = char_byte_idx(&r.buf, r.cursor);
+                    r.buf.remove(b);
+                }
+                true
+            }
+            _ => false,
+        }
+    })
+}
+
+unsafe fn handle_group_rename_char(hw: HWND, c: u32) {
+    match c {
+        13 => commit_group_rename(),
+        1 => GROUP_RENAME.with_borrow_mut(|slot| if let Some(r) = slot.as_mut() {
+            r.anchor = 0;
+            r.cursor = r.buf.chars().count();
+        }), // Ctrl+A
+        3 => {
+            let txt = GROUP_RENAME.with_borrow(|slot| {
+                let r = slot.as_ref()?;
+                if r.buf.is_empty() {
+                    return None;
+                }
+                let (lo, hi) = r.sel_range();
+                if lo < hi {
+                    Some(r.buf[char_byte_idx(&r.buf, lo)..char_byte_idx(&r.buf, hi)].to_string())
+                } else {
+                    Some(r.buf.clone())
+                }
+            });
+            if let Some(txt) = txt {
+                crate::hist::set_text(hw, &txt);
+            }
+        } // Ctrl+C
+        24 => {
+            let txt = GROUP_RENAME.with_borrow_mut(|slot| {
+                let r = slot.as_mut()?;
+                let (lo, hi) = r.sel_range();
+                if lo >= hi {
+                    return None;
+                }
+                let (lb, hb) = (char_byte_idx(&r.buf, lo), char_byte_idx(&r.buf, hi));
+                let out = r.buf[lb..hb].to_string();
+                r.buf.drain(lb..hb);
+                r.cursor = lo;
+                r.anchor = lo;
+                Some(out)
+            });
+            if let Some(txt) = txt {
+                crate::hist::set_text(hw, &txt);
+            }
+        } // Ctrl+X
+        22 => {
+            if let Some(clip) = crate::hist::get_text(hw) {
+                let clean: String = clip.chars().filter(|&ch| (ch as u32) >= 32 && !matches!(ch, '[' | ']')).collect();
+                if !clean.is_empty() {
+                    GROUP_RENAME.with_borrow_mut(|slot| if let Some(r) = slot.as_mut() {
+                        r.delete_sel();
+                        let len = r.buf.chars().count();
+                        r.cursor = r.cursor.min(len);
+                        let room = 40usize.saturating_sub(len);
+                        let piece: String = clean.chars().take(room).collect();
+                        let added = piece.chars().count();
+                        let b = char_byte_idx(&r.buf, r.cursor);
+                        r.buf.insert_str(b, &piece);
+                        r.cursor += added;
+                        r.anchor = r.cursor;
+                    });
+                }
+            }
+        } // Ctrl+V
+        8 => GROUP_RENAME.with_borrow_mut(|slot| if let Some(r) = slot.as_mut() {
+            if !r.delete_sel() && r.cursor > 0 {
+                let b = char_byte_idx(&r.buf, r.cursor - 1);
+                r.buf.remove(b);
+                r.cursor -= 1;
+                r.anchor = r.cursor;
+            }
+        }),
+        127 => GROUP_RENAME.with_borrow_mut(|slot| if let Some(r) = slot.as_mut() {
+            if !r.delete_sel() && r.cursor > 0 {
+                let end_b = char_byte_idx(&r.buf, r.cursor);
+                let head = &r.buf[..end_b];
+                let t = head.trim_end().len();
+                let start_b = head[..t].rfind(' ').map_or(0, |i| i + 1);
+                let removed = r.buf[start_b..end_b].chars().count();
+                r.buf.drain(start_b..end_b);
+                r.cursor -= removed;
+                r.anchor = r.cursor;
+            }
+        }),
+        _ => if let Some(ch) = char::from_u32(c).filter(|&ch| c >= 32 && !matches!(ch, '[' | ']')) {
+            GROUP_RENAME.with_borrow_mut(|slot| if let Some(r) = slot.as_mut() {
+                r.delete_sel();
+                let len = r.buf.chars().count();
+                if len < 40 {
+                    r.cursor = r.cursor.min(len);
+                    let b = char_byte_idx(&r.buf, r.cursor);
+                    r.buf.insert(b, ch);
+                    r.cursor += 1;
+                    r.anchor = r.cursor;
+                }
+            });
+        },
     }
 }
 
@@ -547,6 +880,11 @@ const MHEAD_H: i32 = 58;
 
 /// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
 pub fn close() {
+    commit_group_rename();
+    OPEN_PIN_GROUP.set(None);
+    GROUP_RENAME.set(None);
+    PIN_DRAG.set(None);
+    clear_tile_glide();
     let h = FH.replace(null_mut());
     if FLY.replace(None) == Some(Kind::Start) {
         start_changed();
@@ -560,8 +898,9 @@ pub fn close() {
         repaint_bar(); // the search pill drops the typed text
         kill_ghost();
         GHOST.set((h, now_ms(), FIN.get()));
+        vsync_set(null_mut(), false);
+        draw::clear_paint_cache();
         KillTimer(h, 1);
-        KillTimer(h, 2);
         SetTimer(h, 3, 15, None);
     }
 }
@@ -698,12 +1037,13 @@ pub fn toggle(k: Kind) {
     // WS_EX_NOACTIVATE, so the click that closes the panel never comes back as a second toggle of its own.
     close();
     unsafe {
+        kill_ghost();
         HV.with_borrow_mut(|m| m.retain(|k, _| *k < 1_000_000)); // flyout keys are >= 1_000_000: no stale glow from the last panel
         CTX.set(None);
         QUERY.set(String::new());
         QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
         SELALL.set(false);
-        SCROLL.set(0);
+        SCROLL_Y.set(0);
         SEL.set(0);
         PASS.set(None);
         NOTE.set(String::new());
@@ -729,6 +1069,10 @@ pub fn toggle(k: Kind) {
             Kind::Cal => crate::notif::refresh(),
             Kind::Start => {
                 pinned_load(); // the search card (rs-launcher) can add to this list from another process
+                OPEN_PIN_GROUP.set(None);
+                GROUP_RENAME.set(None);
+                PIN_DRAG.set(None);
+                clear_tile_glide();
                 let empty = APPS.lock().unwrap().is_empty();
                 let stale = now_ms().saturating_sub(LAST_APPS_LOAD.load(Relaxed)) >= 60_000;
                 if empty || stale {
@@ -807,7 +1151,9 @@ unsafe fn launch(i: usize) -> bool {
     if let Some(g) = app.path_str.strip_prefix(GROUP) {
         let mut open = OPEN_GROUP.lock().unwrap();
         *open = if *open == g { String::new() } else { g.to_string() };
+        drop(open);
         OPEN_GROUP_GEN.set(OPEN_GROUP_GEN.get().wrapping_add(1));
+        clamp_start_scroll(size(Kind::Start).0);
         InvalidateRect(FH.get(), null(), 0);
         return false; // the panel stays
     }
@@ -1005,6 +1351,20 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                 close();
             }
         }
+        Act::PinGroupBackdrop => {
+            commit_group_rename();
+            OPEN_PIN_GROUP.set(None);
+            GROUP_RENAME.set(None);
+        }
+        Act::PinGroupCard => {
+            commit_group_rename();
+            OPEN_PIN_GROUP.set(None);
+            GROUP_RENAME.set(None);
+        }
+        Act::PinGroupTitle => {
+            start_group_rename(FH.get(), rect, x);
+        }
+        Act::PinItem(_) | Act::PinGroupMember(_) => {}
         Act::Power(p) => {
             if p >= 2 && CONFIRM.get() != p as i32 {
                 CONFIRM.set(p as i32); // first click only arms it
@@ -1098,7 +1458,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         WM_ACTIVATE if wp & 0xffff == 0 && !PREVIEW.load(Relaxed) => {
             // A file drag that began elsewhere (desktop icon, folder window) deactivates this panel with the button still
             // down: keep Start open so the drop can land on it, and close once the button is up (timer 6).
-            if k == Kind::Start && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
+            if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
                 SetTimer(hw, 6, 150, None);
             } else {
                 DEACT.set((Some(k), now_ms()));
@@ -1114,9 +1474,6 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
         }
         WM_DROPFILES => on_files(hw, wp as HDROP),
-        WM_TIMER if wp == 2 => {
-            InvalidateRect(hw, null(), 0);
-        }
         WM_TIMER => {
             if k == Kind::Cal {
                 crate::notif::refresh();
@@ -1132,10 +1489,53 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
             InvalidateRect(hw, null(), 0);
         }
+        WM_CAPTURECHANGED => {
+            if PIN_DRAG.take().is_some_and(|d| d.dirty) {
+                let layout = PIN_LAYOUT.lock().unwrap();
+                save_pins(&layout);
+            }
+            InvalidateRect(hw, null(), 0);
+        }
         WM_MOUSEMOVE => {
+            if GROUP_RENAME.with_borrow(|slot| slot.as_ref().is_some_and(|r| r.dragging)) {
+                if (wp & 1) == 0 /* MK_LBUTTON */ {
+                    GROUP_RENAME.with_borrow_mut(|slot| if let Some(r) = slot.as_mut() { r.dragging = false; });
+                } else if let Some((_, _, members)) = open_group_snapshot() {
+                    let (sw, sh) = size(Kind::Start);
+                    let title_rc = group_title_rect(group_card_rect(sw, sh, members.len()));
+                    let buf = GROUP_RENAME.with_borrow(|slot| slot.as_ref().map(|r| r.buf.clone()).unwrap_or_default());
+                    let hit = group_rename_hit_char(hw, title_rc, &buf, x);
+                    GROUP_RENAME.with_borrow_mut(|slot| if let Some(r) = slot.as_mut() { r.cursor = hit; });
+                    InvalidateRect(hw, null(), 0);
+                }
+            }
             if let Some((t, down, _)) = TILE_GRAB.get() {
                 TILE_GRAB.set(Some((t, down, (x, y))));
                 InvalidateRect(hw, null(), 0);
+            }
+            if let Some(mut d) = PIN_DRAG.get() {
+                if (wp & 1) == 0 /* MK_LBUTTON */ {
+                    PIN_DRAG.set(None);
+                    if d.active {
+                        finish_pin_drag(hw, d, x, y);
+                    }
+                } else {
+                    d.cur = (x, y);
+                    let started = !d.active && drag_crossed(d.down, d.cur);
+                    if started {
+                        d.active = true;
+                    }
+                    if d.active {
+                        live_pin_drag(&mut d);
+                    }
+                    PIN_DRAG.set(Some(d));
+                    if started {
+                        SetCapture(hw); // after PIN_DRAG.set so synchronous WM_CAPTURECHANGED is never overwritten
+                    }
+                    if d.active {
+                        InvalidateRect(hw, null(), 0);
+                    }
+                }
             }
             if DRAG.get() != 0 {
                 let want = if DRAG.get() == 1 { Act::VolSlide } else { Act::BrightSlide };
@@ -1143,9 +1543,13 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     slide(a, x, rc);
                 }
             }
-            let o = act_at(k, x, y).map(|a| a.1);
-            if OVER.replace(o) != o || DRAG.get() != 0 {
+            if DRAG.get() != 0 {
                 InvalidateRect(hw, null(), 0);
+            } else if !PIN_DRAG.get().is_some_and(|d| d.active) && now_ms().saturating_sub(T0.get()) >= 220 {
+                let o = act_at(k, x, y).map(|a| a.1);
+                if OVER.replace(o) != o {
+                    InvalidateRect(hw, null(), 0);
+                }
             }
         }
         WM_LBUTTONDOWN => {
@@ -1157,6 +1561,13 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 if let Act::Tile(i) = a {
                     TILE_GRAB.set(Some((i, (x, y), (x, y))));
                     SetCapture(hw);
+                } else if let Act::PinItem(idx) = a {
+                    PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false, dirty: false }));
+                } else if let Act::PinGroupMember(member) = a {
+                    commit_group_rename();
+                    if let Some(og) = OPEN_PIN_GROUP.get() {
+                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Member { group: og.idx, member }, down: (x, y), cur: (x, y), active: false, dirty: false }));
+                    }
                 } else {
                     run_act(a, rc, x);
                 }
@@ -1168,6 +1579,32 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         WM_RBUTTONUP => {
             match (k, act_at(k, x, y)) {
                 (Kind::Start, Some((_, Act::App(i)))) => app_menu(hw, i, x, y),
+                (Kind::Start, Some((_, Act::PinItem(idx)))) => {
+                    let path = PIN_LAYOUT.lock().unwrap().items.get(idx).and_then(|it| match it {
+                        crate::start_pins::StartItem::App(p) => Some(p.clone()),
+                        crate::start_pins::StartItem::Group { .. } => None,
+                    });
+                    if let Some(path) = path {
+                        app_menu_path(hw, &path, x, y);
+                    }
+                }
+                (Kind::Start, Some((_, Act::PinGroupBackdrop))) => {
+                    commit_group_rename();
+                    OPEN_PIN_GROUP.set(None);
+                    GROUP_RENAME.set(None);
+                }
+                (Kind::Start, Some((_, Act::PinGroupMember(m)))) => {
+                    commit_group_rename();
+                    let path = OPEN_PIN_GROUP.get().and_then(|og| {
+                        PIN_LAYOUT.lock().unwrap().items.get(og.idx).and_then(|it| match it {
+                            crate::start_pins::StartItem::Group { apps, .. } => apps.get(m).cloned(),
+                            _ => None,
+                        })
+                    });
+                    if let Some(path) = path {
+                        app_menu_path(hw, &path, x, y);
+                    }
+                }
                 (Kind::Start, Some((_, Act::Power(1)))) => {
                     let mut at = POINT { x, y };
                     ClientToScreen(hw, &mut at);
@@ -1202,6 +1639,10 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
         }
         WM_LBUTTONUP => {
+            GROUP_RENAME.with_borrow_mut(|slot| if let Some(r) = slot.as_mut() { r.dragging = false; });
+            if let Some(d) = PIN_DRAG.take() {
+                finish_pin_drag(hw, d, x, y);
+            }
             if let Some(g) = TILE_GRAB.take() {
                 ReleaseCapture();
                 match tile_under(x, y) {
@@ -1226,28 +1667,52 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
         }
         WM_MOUSEWHEEL => {
-            if k == Kind::Start {
+            if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() {
                 let up = (wp >> 16) as i16 > 0;
-                let st = if grid() { GRID_COLS } else { 2 };
-                SCROLL.set(if up { SCROLL.get().saturating_sub(st) } else { (SCROLL.get() + st).min(scroll_max()) });
+                let max_y = max_scroll_y(start_layout(size(Kind::Start).0).content_h);
+                let cur = SCROLL_Y.get();
+                SCROLL_Y.set(if up { (cur - WHEEL_STEP).max(0) } else { (cur + WHEEL_STEP).min(max_y) });
+                clear_tile_glide();
                 InvalidateRect(hw, null(), 0);
             }
         }
-        WM_KEYDOWN if k == Kind::Start && (wp == VK_DOWN as usize || wp == VK_UP as usize || grid() && (wp == VK_LEFT as usize || wp == VK_RIGHT as usize)) => {
-            // arrows move the row (the tile) Enter opens; the list scrolls to keep it in view
-            let n = filtered().len();
-            if n > 0 {
-                let st = if wp == VK_DOWN as usize || wp == VK_UP as usize { start_step() } else { 1 };
-                let s = if wp == VK_DOWN as usize || wp == VK_RIGHT as usize { (SEL.get() + st).min(n - 1) } else { SEL.get().saturating_sub(st) };
-                SEL.set(s);
-                let row = s - s % start_step(); // the grid scrolls by whole rows
-                SCROLL.set(SCROLL.get().min(row).max((row + start_step()).saturating_sub(start_rows())));
+        WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
+            if k == Kind::Cal && REM_TEXT.with_borrow(|t| !t.is_empty()) {
+                REM_TEXT.set(String::new()); // Esc clears the field first, the next one closes
+            } else if k == Kind::Start && OPEN_PIN_GROUP.get().is_some() {
+                GROUP_RENAME.set(None);
+                OPEN_PIN_GROUP.set(None); // Esc closes the group pop-up (and cancels any rename)
+            } else if CTX.with_borrow(|c| c.is_some()) {
+                CTX.set(None);
+            } else if PASS.with_borrow(|p| p.is_some()) {
+                PASS.set(None);
+            } else if k == Kind::Start && QUERY.with_borrow(|q| !q.is_empty()) {
+                QUERY.set(String::new()); // Esc clears the search first, the next one closes
+                QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
+                SCROLL_Y.set(0);
+                SEL.set(0);
+            } else {
+                close();
+                return 0;
+            }
+            InvalidateRect(hw, null(), 0);
+            repaint_bar();
+        }
+        WM_KEYDOWN if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) => {
+            if handle_group_rename_key(wp) {
+                InvalidateRect(hw, null(), 0);
+            }
+        }
+        WM_KEYDOWN if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
+            if move_start_sel(size(Kind::Start).0, wp) {
                 InvalidateRect(hw, null(), 0);
             }
         }
         WM_CHAR => {
             let c = wp as u32;
-            if k == Kind::Cal && c != 27 {
+            if c == 27 {
+                return 0; // handled in WM_KEYDOWN(VK_ESCAPE)
+            } else if k == Kind::Cal {
                 // typing in the calendar goes to the reminder field
                 REM_PAST.set(false);
                 match c {
@@ -1255,22 +1720,8 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     8 => _ = REM_TEXT.with_borrow_mut(|t| t.pop()),
                     _ => if let Some(ch) = char::from_u32(c).filter(|_| c >= 32) { REM_TEXT.with_borrow_mut(|t| if t.chars().count() < 80 { t.push(ch) }) },
                 }
-            } else if k == Kind::Cal && REM_TEXT.with_borrow(|t| !t.is_empty()) {
-                REM_TEXT.set(String::new()); // Esc clears the field first, the next one closes
-            } else if c == 27 {
-                if CTX.with_borrow(|c| c.is_some()) {
-                    CTX.set(None);
-                } else if PASS.with_borrow(|p| p.is_some()) {
-                    PASS.set(None);
-                } else if k == Kind::Start && QUERY.with_borrow(|q| !q.is_empty()) {
-                    QUERY.set(String::new()); // Esc clears the search first, the next one closes
-                    QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
-                    SCROLL.set(0);
-                    SEL.set(0);
-                } else {
-                    close();
-                    return 0;
-                }
+            } else if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) {
+                handle_group_rename_char(hw, c);
             } else if k == Kind::Wifi && PASS.with_borrow(|p| p.is_some()) {
                 if c == 13 {
                     if let Some((i, p)) = PASS.take() {
@@ -1303,7 +1754,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 }
             } else if k == Kind::Start {
                 if c == 13 {
-                    if launch(SEL.get()) {
+                    if OPEN_PIN_GROUP.get().is_none() && activate_start_sel(size(Kind::Start).0) {
                         close();
                         return 0;
                     }
@@ -1327,8 +1778,15 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                         }
                     });
                     if changed {
+                        OPEN_PIN_GROUP.set(None);
+                        GROUP_RENAME.set(None);
+                        if PIN_DRAG.take().is_some_and(|d| d.dirty) {
+                            let layout = PIN_LAYOUT.lock().unwrap();
+                            save_pins(&layout);
+                        }
+                        clear_tile_glide();
                         QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
-                        SCROLL.set(0);
+                        SCROLL_Y.set(0);
                         SEL.set(0);
                         find_loose_exes(hw);
                     }
@@ -1467,15 +1925,15 @@ mod tests {
             assert!(!hwnd.is_null());
             FH.set(hwnd);
             FLY.set(Some(Kind::Quick));
-            SCROLL.set(2);
+            SCROLL_Y.set(80);
             ValidateRect(hwnd, null());
             proc(hwnd, WM_MOUSEWHEEL, 120 << 16, 0);
-            assert_eq!(SCROLL.get(), 2);
+            assert_eq!(SCROLL_Y.get(), 80);
             assert_eq!(GetUpdateRect(hwnd, null_mut(), 0), 0);
 
             FLY.set(Some(Kind::Start));
             proc(hwnd, WM_MOUSEWHEEL, 120 << 16, 0);
-            assert_eq!(SCROLL.get(), 0);
+            assert_eq!(SCROLL_Y.get(), 0);
             assert_ne!(GetUpdateRect(hwnd, null_mut(), 0), 0);
             FH.set(null_mut());
             FLY.set(None);
