@@ -891,13 +891,24 @@ unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32
             DrawTextW(dc, wide(&ren.buf).as_ptr(), -1, &mut full_rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
         }
         let tx = ((inner.left + inner.right - full_rc.right) / 2).max(inner.left);
-        if ren.sel_all && !ren.buf.is_empty() {
+        let (lo, hi) = ren.sel_range();
+        if lo < hi {
+            let measure = |ci: usize| -> i32 {
+                if ci == 0 {
+                    return 0;
+                }
+                let b = char_byte_idx(&ren.buf, ci);
+                let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                DrawTextW(dc, wide(&ren.buf[..b]).as_ptr(), -1, &mut rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+                rc.right
+            };
+            let (x0, x1) = ((tx + measure(lo)).max(inner.left), (tx + measure(hi)).min(inner.right));
             let ac = pal().accent;
             let ac_rgb = (ac & 255) << 16 | (ac & 0xFF00) | (ac >> 16 & 255);
-            fill_alpha(dc, RECT { left: tx - sc(3), top: title_rc.top + sc(4), right: (tx + full_rc.right + sc(3)).min(inner.right), bottom: title_rc.bottom - sc(5) }, 0x4800_0000 | ac_rgb, sc(4));
+            fill_alpha(dc, RECT { left: x0 - sc(1), top: title_rc.top + sc(4), right: x1 + sc(1), bottom: title_rc.bottom - sc(5) }, 0x4800_0000 | ac_rgb, sc(4));
         }
         text(dc, &ren.buf, RECT { left: tx, right: inner.right, ..title_rc }, pal().text, DT_LEFT);
-        if !ren.sel_all && (now_ms() / 530).is_multiple_of(2) {
+        if lo == hi && (now_ms() / 530).is_multiple_of(2) {
             let b = char_byte_idx(&ren.buf, ren.cursor.min(ren.buf.chars().count()));
             let mut pre_rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
             if b > 0 {

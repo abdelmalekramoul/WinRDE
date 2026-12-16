@@ -763,18 +763,20 @@ pub(super) fn open_group_snapshot() -> Option<(OpenPinGroup, String, Vec<String>
     }
 }
 
-pub(super) fn start_group_rename() {
-    if GROUP_RENAME.with_borrow_mut(|slot| {
-        let Some(r) = slot.as_mut() else { return false };
-        r.sel_all = false;
-        r.cursor = r.buf.chars().count();
-        true
-    }) {
+pub(super) unsafe fn start_group_rename(hw: HWND, title_rc: RECT, x: i32) {
+    let existing = GROUP_RENAME.with_borrow(|slot| slot.as_ref().map(|r| r.buf.clone()));
+    if let Some(buf) = existing {
+        let hit = group_rename_hit_char(hw, title_rc, &buf, x);
+        GROUP_RENAME.with_borrow_mut(|slot| if let Some(r) = slot.as_mut() {
+            r.cursor = hit;
+            r.anchor = hit;
+            r.dragging = true;
+        });
         return;
     }
     if let Some((_, name, _)) = open_group_snapshot() {
-        let cursor = name.chars().count();
-        GROUP_RENAME.set(Some(GroupRename { buf: name, cursor, sel_all: false }));
+        let hit = group_rename_hit_char(hw, title_rc, &name, x);
+        GROUP_RENAME.set(Some(GroupRename { buf: name, cursor: hit, anchor: hit, dragging: true }));
     }
 }
 
