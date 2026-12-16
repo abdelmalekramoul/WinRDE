@@ -8,7 +8,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use std::{cell::{Cell, RefCell}, collections::HashMap, mem::size_of, ptr, result::Result::Ok};
 use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, UI::{Controls::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
-use crate::{ST, WALL, desk, desk_icons::{self, PX_PARGB, argb, draw_rounded_rect}, put, shown_name, ui, w};
+use crate::{ST, WALL, desk, desk_frame, desk_icons::{self, PX_PARGB, argb, draw_rounded_rect}, put, shown_name, ui, w};
 
 pub const WM_DESK_RENDER: u32 = WM_APP + 30;
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -430,7 +430,16 @@ unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>
     let dirty = if need_full { full } else { rect_clamp(dirty_opt.unwrap_or(full), cw, ch) };
     if rect_empty(dirty) { return; }
 
-    SURFACE.with_borrow_mut(|surf| {
+    // Icons are resolved before the surface is borrowed: the shell call can pump messages whose
+    // handler borrows the surface again, which panics (#658).
+    let icons = || {
+        let mut icons: HashMap<i32, *mut GpBitmap> = HashMap::new();
+        for idx in items.iter().map(|it| it.sys_idx).chain(drag_ghost.map(|g| g.0)) {
+            if idx >= 0 && !icons.contains_key(&idx) { icons.insert(idx, desk_icons::ensure_cached(idx, icon_px)); }
+        }
+        icons
+    };
+    SURFACE.with(|cell| desk_frame::frame(cell, icons, |surf, icons| {
         if !surf.ensure(cw, ch) { return; }
         let was_ready = surf.ready;
         let eff = if !was_ready { full } else { dirty };
@@ -453,7 +462,7 @@ unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>
                     else if it.sel { draw_rounded_rect(g, it.tile, rad, 0x3DFF_FFFF, Some((0x7AFF_FFFF, 1.0))); }
                     else if is_hot { draw_rounded_rect(g, it.tile, rad, 0x24FF_FFFF, Some((0x3DFF_FFFF, 1.0))); }
 
-                    let gp_icon = desk_icons::ensure_cached(it.sys_idx, icon_px);
+                    let gp_icon = icons.get(&it.sys_idx).copied().unwrap_or(ptr::null_mut());
                     if !gp_icon.is_null() { GdipDrawImageRectI(g, gp_icon as *mut GpImage, it.cx - icon_px / 2, it.iy, icon_px, icon_px); }
                     if !(edit_snap.is_some() && it.sel) {
                         if let Some((lbl, lw, lh, _, pad)) = ensure_label(&it.name, it.max_lbl_w, font_px, if it.sel { 3 } else { 2 }) {
@@ -466,7 +475,7 @@ unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>
                     if rects_intersect(rect_inflate(mr, 2), eff) { draw_crisp_marquee(g, mr, accent); }
                 }
                 if let Some((sys_idx, gx, gy)) = drag_ghost {
-                    let gp = desk_icons::ensure_cached(sys_idx, icon_px);
+                    let gp = icons.get(&sys_idx).copied().unwrap_or(ptr::null_mut());
                     let mut ia: *mut GpImageAttributes = ptr::null_mut();
                     if !gp.is_null() && GdipCreateImageAttributes(&mut ia) == 0 && !ia.is_null() {
                         let cm = ColorMatrix { m: [1.0,0.0,0.0,0.0,0.0, 0.0,1.0,0.0,0.0,0.0, 0.0,0.0,1.0,0.0,0.0, 0.0,0.0,0.0,0.72,0.0, 0.0,0.0,0.0,0.0,1.0] };
@@ -499,7 +508,7 @@ unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>
             if let Some(hdc) = paint_dc { BitBlt(hdc, dx, dy, dw, dh, surf.dc, dx, dy, SRCCOPY); }
             else { let hdc = GetDC(list); if !hdc.is_null() { BitBlt(hdc, dx, dy, dw, dh, surf.dc, dx, dy, SRCCOPY); ReleaseDC(list, hdc); } }
         }
-    });
+    }));
 }
 
 // ---------- Hit-Testing, Marquee, and Subclass ----------
