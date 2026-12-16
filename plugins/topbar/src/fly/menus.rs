@@ -141,14 +141,19 @@ pub fn context_menu(x: i32) {
 /// Right-click menu of a Start app: open, open as administrator, show the shortcut's folder.
 pub(super) unsafe fn app_menu(hw: HWND, i: usize, x: i32, y: i32) {
     let Some(lnk) = filtered().get(i).and_then(|&ai| APPS.lock().unwrap().get(ai).map(|a| a.path.clone())) else { return };
-    let m = CreatePopupMenu();
     let path = wstr(&lnk);
     if path.starts_with(GROUP) {
-        DestroyMenu(m);
         return;
     }
+    app_menu_path(hw, &path, x, y);
+}
+
+/// Right-click menu for any Start app path (All Apps, search results, Pinned Start Apps, or Pinned Group members).
+pub(super) unsafe fn app_menu_path(hw: HWND, path: &str, x: i32, y: i32) {
+    let lnk = wide(path);
+    let m = CreatePopupMenu();
     let file = !path.starts_with("shell:"); // Store apps have no file to run elevated or to show in a folder
-    let pin_label = if start_pinned(&path) { t!("Убрать из Пуска", "Remove from Start", ja: "スタートから削除", pt: "Remover do Iniciar", zh: "从开始菜单移除", es: "Quitar de Inicio", de: "Aus Start entfernen", fr: "Retirer de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始功能表移除") } else { t!("Добавить в Пуск", "Add to Start", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zu Start hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가") };
+    let pin_label = if start_pinned(path) { t!("Убрать из Пуска", "Remove from Start", ja: "スタートから削除", pt: "Remover do Iniciar", zh: "从开始菜单移除", es: "Quitar de Inicio", de: "Aus Start entfernen", fr: "Retirer de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始功能表移除") } else { t!("Добавить в Пуск", "Add to Start", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zu Start hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가") };
     let menu = [
         (1, t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기")),
         (2, t!("Запуск от имени администратора", "Run as administrator", ja: "管理者として実行", pt: "Executar como administrador", zh: "以管理员身份运行", es: "Ejecutar como administrador", de: "Als Administrator ausführen", fr: "Exécuter en tant qu’administrateur", tr: "Yönetici olarak çalıştır", tw: "以系統管理員身分執行", ko: "관리자 권한으로 실행")),
@@ -165,16 +170,15 @@ pub(super) unsafe fn app_menu(hw: HWND, i: usize, x: i32, y: i32) {
     let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hw, null());
     DestroyMenu(m);
     match cmd {
-        1 => _ = launch(i),
+        1 => launch_path(path),
         2 => {
             ShellExecuteW(null_mut(), wide("runas").as_ptr(), lnk.as_ptr(), null(), null(), SW_SHOWNORMAL);
         }
         3 => {
-            let p = String::from_utf16_lossy(&lnk[..lnk.len().saturating_sub(1)]);
-            winrust_common::reveal(&p);
+            winrust_common::reveal(path);
         }
         4 => {
-            start_toggle(&path);
+            start_toggle(path);
             return; // stay open, the list just changed
         }
         _ => return,

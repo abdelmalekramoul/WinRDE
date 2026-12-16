@@ -23,8 +23,36 @@ pub fn touch_keyboard() {
     let _ = std::process::Command::new(exe).spawn();
 }
 
-/// The app list starts under the store banner, or in its place (#352).
-pub(super) fn list_y() -> i32 { if crate::opt(crate::Opt::NoStore) != 0 { 66 } else { 128 } }
+pub(super) const START_HEADER_H: i32 = 34;
+pub(super) const GROUP_COLS: usize = 4;
+pub(super) const GROUP_CARD_W: i32 = 400;
+pub(super) const GROUP_TITLE_H: i32 = 48;
+pub(super) const GROUP_ANIM_MS: f32 = 140.0;
+
+/// Y offset of the Pinned / All apps section header (hidden while searching).
+pub(super) fn header_y() -> i32 { if crate::opt(crate::Opt::NoStore) != 0 { 64 } else { 126 } }
+
+/// Compact pill button on the right of the section header ("All apps >" or "< Back").
+pub(super) fn header_toggle_rect(w: i32) -> RECT {
+    let y = header_y();
+    r(w - 158, y, w - 20, y + 26)
+}
+
+/// The app list starts under the store banner (and section header when not searching) (#352).
+pub(super) fn list_y() -> i32 {
+    if QUERY.with_borrow(|q| q.is_empty()) {
+        header_y() + START_HEADER_H
+    } else if crate::opt(crate::Opt::NoStore) != 0 {
+        66
+    } else {
+        128
+    }
+}
+
+/// True when Start is showing the Pinned page (not All Apps and not search results).
+pub(super) fn showing_pinned() -> bool {
+    START_PAGE.get() == StartPage::Pinned && QUERY.with_borrow(|q| q.is_empty())
+}
 
 /// Start's height in logical px: 640, less when that does not fit next to the bar. On 1600x1200 at 175 % (or a bigger
 /// scale) the panel began above the top of the screen and the search field was gone (#474). Never under three rows.
@@ -41,9 +69,9 @@ pub(super) fn start_rows() -> usize {
     rows_in(start_h(), list_y())
 }
 
-/// Start as a grid of tiles, like Windows 11's (Settings), while nothing is typed: search results stay a list.
+/// Pinned always uses a 6-column tile grid; All Apps follows Opt::StartGrid; search results stay a list.
 pub(super) fn grid() -> bool {
-    crate::opt(crate::Opt::StartGrid) != 0 && QUERY.with_borrow(|q| q.is_empty())
+    showing_pinned() || (crate::opt(crate::Opt::StartGrid) != 0 && QUERY.with_borrow(|q| q.is_empty()))
 }
 
 /// Apps per step of the arrow keys and the wheel: a row of tiles in the grid, one row of the list.
@@ -60,10 +88,19 @@ pub(super) fn app_rect(w: i32, i: usize) -> RECT {
     r(12, list_y() + 40 * i as i32, w - 12, list_y() + 40 * (i as i32 + 1))
 }
 
+/// Number of items in the currently visible Start page (Pinned items or filtered All Apps / search).
+pub(super) fn start_item_count() -> usize {
+    if showing_pinned() {
+        PIN_LAYOUT.lock().unwrap().items.len()
+    } else {
+        filtered().len()
+    }
+}
+
 /// The furthest Start can scroll: whole rows of tiles in the grid.
 pub(super) fn scroll_max() -> usize {
     let st = start_step();
-    filtered().len().saturating_sub(start_rows()).div_ceil(st) * st
+    start_item_count().saturating_sub(start_rows()).div_ceil(st) * st
 }
 
 pub(super) fn rows_in(h: i32, top: i32) -> usize {
@@ -245,17 +282,51 @@ pub(super) fn pin_file() -> PathBuf {
     appdata_file("topbar-start.txt")
 }
 
+pub(super) fn default_group_name() -> &'static str {
+    t!("Новая группа", "New group", ja: "新しいグループ", pt: "Novo grupo", zh: "新建分组", es: "Nuevo grupo", de: "Neue Gruppe", fr: "Nouveau groupe", tr: "Yeni grup", tw: "新群組")
+}
+
 pub(super) fn pinned_load() {
-    let next: Vec<String> = std::fs::read_to_string(pin_file()).map(|s| s.lines().filter(|l| !l.is_empty()).map(str::to_string).collect()).unwrap_or_default();
-    let mut g = PINNED.lock().unwrap();
+    let next = std::fs::read_to_string(pin_file())
+        .map(|s| crate::start_pins::PinLayout::parse_with_default(&s, default_group_name()))
+        .unwrap_or_default();
+    let mut g = PIN_LAYOUT.lock().unwrap();
     if *g != next {
         *g = next;
         PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
     }
 }
 
+pub(super) fn save_pins(layout: &crate::start_pins::PinLayout) {
+    PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+    let _ = std::fs::write(pin_file(), layout.serialize());
+}
+
+pub(super) fn sync_start_page_after_pin_change(empty_now: bool) {
+    if empty_now {
+        if START_PAGE.get() == StartPage::Pinned {
+            START_PAGE.set(StartPage::AllApps);
+            SCROLL.set(0);
+            SEL.set(0);
+        }
+        OPEN_PIN_GROUP.set(None);
+        GROUP_RENAME.set(None);
+        PIN_DRAG.set(None);
+    } else {
+        if let Some(og) = OPEN_PIN_GROUP.get() {
+            let still_group = matches!(PIN_LAYOUT.lock().unwrap().items.get(og.idx), Some(crate::start_pins::StartItem::Group { .. }));
+            if !still_group {
+                OPEN_PIN_GROUP.set(None);
+                GROUP_RENAME.set(None);
+            }
+        }
+        SCROLL.set(SCROLL.get().min(scroll_max()));
+        SEL.set(SEL.get().min(start_item_count().saturating_sub(1)));
+    }
+}
+
 pub fn start_pinned(path: &str) -> bool {
-    PINNED.lock().unwrap().iter().any(|p| p.eq_ignore_ascii_case(path))
+    PIN_LAYOUT.lock().unwrap().contains(path)
 }
 
 /// Files dropped on the open Start panel are added to it; the panel stays open and the new row pulses.
@@ -284,23 +355,29 @@ pub(super) unsafe fn on_files(hw: HWND, hd: HDROP) {
 
 /// Adds the app to the Start panel unless it is already there (a drop on the Start button). true = it was added.
 pub fn start_pin(path: &str) -> bool {
-    if start_pinned(path) {
-        return false;
+    let added = {
+        let mut layout = PIN_LAYOUT.lock().unwrap();
+        let added = layout.pin(path);
+        if added {
+            save_pins(&layout);
+        }
+        added
+    };
+    if added {
+        JUST.set((path.to_string(), unsafe { now_ms() }));
     }
-    start_toggle(path);
-    JUST.set((path.to_string(), unsafe { now_ms() }));
-    true
+    added
 }
 
 /// Adds the app to the Start panel, or removes it when it is already there.
 pub fn start_toggle(path: &str) {
-    let mut p = PINNED.lock().unwrap();
-    match p.iter().position(|x| x.eq_ignore_ascii_case(path)) {
-        Some(i) => drop(p.remove(i)),
-        None => p.push(path.to_string()),
-    }
-    PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
-    let _ = std::fs::write(pin_file(), p.join("\n"));
+    let empty_now = {
+        let mut layout = PIN_LAYOUT.lock().unwrap();
+        layout.toggle(path);
+        save_pins(&layout);
+        layout.is_empty()
+    };
+    sync_start_page_after_pin_change(empty_now);
 }
 
 pub(super) fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
@@ -383,25 +460,10 @@ pub(super) fn filtered() -> Vec<usize> {
         return cached;
     }
     let q = QUERY.with_borrow(|q| q.to_lowercase());
-    let mut apps = APPS.lock().unwrap();
+    let apps = APPS.lock().unwrap();
     let res: Vec<usize> = if q.is_empty() {
-        let pinned = PINNED.lock().unwrap();
-        // nothing typed: what the user pinned (an app that is not a Start menu shortcut joins the list on demand), then the
-        // rest, so one pinned app does not hide all the others (#273)
-        let v: Vec<usize> = pinned
-            .iter()
-            .map(|p| {
-                let w = wide(p);
-                apps.iter().position(|a| a.path == w).unwrap_or_else(|| {
-                    let stem = std::path::Path::new(p).file_stem().unwrap_or_default().to_string_lossy().to_string();
-                    let name: String = stem.chars().take(1).flat_map(char::to_uppercase).chain(stem.chars().skip(1)).collect();
-                    apps.push(AppEntry::new(name, w, false));
-                    apps.len() - 1
-                })
-            })
-            .collect();
         let paths: Vec<String> = apps.iter().map(|a| a.path_str.clone()).collect();
-        grouped(&paths, v, &OPEN_GROUP.lock().unwrap())
+        grouped(&paths, vec![], &OPEN_GROUP.lock().unwrap())
     } else {
         // typed in the wrong layout: those matches come after the direct ones
         let fq = flip_layout(&q);
@@ -434,4 +496,223 @@ pub(super) fn filtered() -> Vec<usize> {
     };
     FILTER_CACHE.set(Some((key, res.clone())));
     res
+}
+
+/// Display name for a pinned path: matches an installed Start app when known, else the capitalized file stem.
+pub(super) fn app_name_for_path(apps: &[AppEntry], path: &str) -> String {
+    if let Some(a) = apps.iter().find(|a| a.path_str.eq_ignore_ascii_case(path)) {
+        return a.name.clone();
+    }
+    let stem = std::path::Path::new(path).file_stem().unwrap_or_default().to_string_lossy().to_string();
+    stem.chars().take(1).flat_map(char::to_uppercase).chain(stem.chars().skip(1)).collect()
+}
+
+/// Launches an app by path (updating search launch counts for Store apps).
+pub(super) unsafe fn launch_path(path: &str) {
+    let store_name = APPS.lock().unwrap().iter().find(|a| a.path_str.eq_ignore_ascii_case(path) && a.is_store).map(|a| a.name.clone());
+    if let Some(name) = store_name {
+        bump_name(&name);
+    }
+    open(&wide(path));
+}
+
+/// Activates a top-level item on the Pinned page: launches an app (returning true) or opens a Pinned Group card (false).
+pub(super) unsafe fn activate_pin_item(w: i32, idx: usize) -> bool {
+    let item = PIN_LAYOUT.lock().unwrap().items.get(idx).cloned();
+    match item {
+        Some(crate::start_pins::StartItem::App(path)) => {
+            launch_path(&path);
+            true
+        }
+        Some(crate::start_pins::StartItem::Group { .. }) => {
+            let from = app_rect(w, idx.saturating_sub(SCROLL.get()));
+            OPEN_PIN_GROUP.set(Some(OpenPinGroup { idx, from, t0: now_ms() }));
+            GROUP_RENAME.set(None);
+            false
+        }
+        None => false,
+    }
+}
+
+pub(super) fn pt_in_rect(rc: RECT, x: i32, y: i32) -> bool {
+    x >= rc.left && x < rc.right && y >= rc.top && y < rc.bottom
+}
+
+/// Centered 4-column card rect for an open Pinned Group (in physical client px).
+pub(super) fn group_card_rect(w: i32, h: i32, member_count: usize) -> RECT {
+    let rows = member_count.div_ceil(GROUP_COLS).clamp(1, 4) as i32;
+    let card_h = GROUP_TITLE_H + rows * GRID_H + 16;
+    let left = (w - GROUP_CARD_W) / 2;
+    let top = ((h - card_h) / 2).max(24);
+    r(left, top, left + GROUP_CARD_W, top + card_h)
+}
+
+/// Group title bar rect inside the open Pinned Group card.
+pub(super) fn group_title_rect(card: RECT) -> RECT {
+    RECT { left: card.left + sc(16), top: card.top + sc(10), right: card.right - sc(16), bottom: card.top + sc(42) }
+}
+
+/// Rect of member `j` inside the open Pinned Group card's 4-column grid.
+pub(super) fn group_member_rect(card: RECT, j: usize) -> RECT {
+    let (col, row) = ((j % GROUP_COLS) as i32, (j / GROUP_COLS) as i32);
+    let cw = (card.right - card.left - sc(32)) / GROUP_COLS as i32;
+    let left = card.left + sc(16) + col * cw;
+    let top = card.top + sc(GROUP_TITLE_H) + row * sc(GRID_H);
+    RECT { left, top, right: left + cw, bottom: top + sc(GRID_H) }
+}
+
+/// Returns (group_name, member_paths) if a Pinned Group card is currently open and still valid.
+pub(super) fn open_group_snapshot() -> Option<(OpenPinGroup, String, Vec<String>)> {
+    let og = OPEN_PIN_GROUP.get()?;
+    let layout = PIN_LAYOUT.lock().unwrap();
+    match layout.items.get(og.idx) {
+        Some(crate::start_pins::StartItem::Group { name, apps }) => Some((og, name.clone(), apps.clone())),
+        _ => None,
+    }
+}
+
+pub(super) fn start_group_rename() {
+    if GROUP_RENAME.with_borrow(|r| r.is_some()) {
+        return;
+    }
+    if let Some((_, name, _)) = open_group_snapshot() {
+        GROUP_RENAME.set(Some(name));
+    }
+}
+
+pub(super) fn commit_group_rename() {
+    let Some(buf) = GROUP_RENAME.take() else { return };
+    let Some(og) = OPEN_PIN_GROUP.get() else { return };
+    let mut layout = PIN_LAYOUT.lock().unwrap();
+    if layout.rename_group(og.idx, &buf) {
+        save_pins(&layout);
+    }
+}
+
+/// True once the pointer has moved at least 6 logical px from where the mouse button went down.
+pub(super) fn drag_crossed(down: (i32, i32), cur: (i32, i32)) -> bool {
+    let (dx, dy) = (cur.0 - down.0, cur.1 - down.1);
+    let lim = sc(6);
+    dx * dx + dy * dy >= lim * lim
+}
+
+fn top_drop_hit(layout: &crate::start_pins::PinLayout, w: i32, from: usize, pt: (i32, i32)) -> Option<(usize, crate::start_pins::DropAction, RECT)> {
+    let dragged_is_group = matches!(layout.items.get(from), Some(crate::start_pins::StartItem::Group { .. }));
+    let s = SCROLL.get();
+    for i in 0..start_rows() {
+        let idx = s + i;
+        if idx >= layout.items.len() {
+            break;
+        }
+        let rc = app_rect(w, i);
+        if pt_in_rect(rc, pt.0, pt.1) {
+            let action = crate::start_pins::classify_drop(dragged_is_group, from, idx, pt.0 - rc.left, rc.right - rc.left);
+            return Some((idx, action, rc));
+        }
+    }
+    None
+}
+
+/// Drop preview for an active top-level Pinned tile drag: (hovered_idx, DropAction, target_rect).
+pub(super) fn pin_drop_preview(w: i32, d: PinDrag) -> Option<(usize, crate::start_pins::DropAction, RECT)> {
+    let PinDragSrc::Top(from) = d.src else { return None };
+    if !d.active {
+        return None;
+    }
+    let layout = PIN_LAYOUT.lock().unwrap();
+    top_drop_hit(&layout, w, from, d.cur)
+}
+
+/// Finishes a Pinned tile mouse press: executes a drag-and-drop mutation if active, or a normal click otherwise.
+pub(super) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
+    if d.active {
+        ReleaseCapture();
+    }
+    let (w, h) = size(Kind::Start);
+    if !d.active {
+        match d.src {
+            PinDragSrc::Top(idx) => {
+                if activate_pin_item(w, idx) {
+                    close();
+                    return;
+                }
+            }
+            PinDragSrc::Member { group, member } => {
+                let path = PIN_LAYOUT.lock().unwrap().items.get(group).and_then(|it| match it {
+                    crate::start_pins::StartItem::Group { apps, .. } => apps.get(member).cloned(),
+                    _ => None,
+                });
+                if let Some(path) = path {
+                    launch_path(&path);
+                    close();
+                    return;
+                }
+            }
+        }
+        if FLY.get().is_some() {
+            InvalidateRect(hw, null(), 0);
+        }
+        return;
+    }
+
+    match d.src {
+        PinDragSrc::Top(from) => {
+            let mut layout = PIN_LAYOUT.lock().unwrap();
+            let hit_slot = top_drop_hit(&layout, w, from, (x, y)).map(|(_, action, _)| action);
+            let changed = match hit_slot {
+                Some(crate::start_pins::DropAction::StackOn(target)) => {
+                    layout.drop_on_top(from, target, default_group_name()).is_some() || layout.reorder_top(from, target)
+                }
+                Some(crate::start_pins::DropAction::Reorder(target)) => layout.reorder_top(from, target),
+                None if y >= sc(list_y()) && y < sc(h - START_FOOT) && !layout.items.is_empty() => {
+                    let last = layout.items.len() - 1;
+                    layout.reorder_top(from, last)
+                }
+                None => false,
+            };
+            if changed {
+                save_pins(&layout);
+            }
+        }
+        PinDragSrc::Member { group, member } => {
+            let member_count = match PIN_LAYOUT.lock().unwrap().items.get(group) {
+                Some(crate::start_pins::StartItem::Group { apps, .. }) => apps.len(),
+                _ => 0,
+            };
+            if member_count == 0 {
+                return;
+            }
+            let card = group_card_rect(w, h, member_count);
+            if pt_in_rect(card, x, y) {
+                let mut to = None;
+                for j in 0..member_count {
+                    let mrc = group_member_rect(card, j);
+                    if mrc.bottom <= card.bottom && pt_in_rect(mrc, x, y) {
+                        to = Some(crate::start_pins::reorder_index(member, j, x - mrc.left, mrc.right - mrc.left));
+                        break;
+                    }
+                }
+                let to = to.unwrap_or(member_count - 1);
+                let mut layout = PIN_LAYOUT.lock().unwrap();
+                if layout.reorder_in_group(group, member, to) {
+                    save_pins(&layout);
+                }
+            } else {
+                let dissolved = {
+                    let mut layout = PIN_LAYOUT.lock().unwrap();
+                    if layout.ungroup_item(group, member, None) {
+                        save_pins(&layout);
+                    }
+                    !matches!(layout.items.get(group), Some(crate::start_pins::StartItem::Group { .. }))
+                };
+                if dissolved {
+                    OPEN_PIN_GROUP.set(None);
+                    GROUP_RENAME.set(None);
+                }
+            }
+        }
+    }
+    if FLY.get().is_some() {
+        InvalidateRect(hw, null(), 0);
+    }
 }

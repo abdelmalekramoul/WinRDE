@@ -57,10 +57,43 @@ enum Act {
     NoteOpen(u32), // read it in full (#339)
     NoteClear,
     App(usize), // index into the filtered list
+    StartPageToggle, // section header pill ("All apps >" / "< Back")
+    PinItem(usize), // top-level Pinned Start App or Pinned Group index
+    PinGroupBackdrop, // dimmed area behind an open Pinned Group card
+    PinGroupCard, // empty area inside an open Pinned Group card
+    PinGroupTitle, // editable group title inside an open Pinned Group card
+    PinGroupMember(usize), // member tile inside an open Pinned Group card
     Power(u8),  // 0 lock, 1 sleep, 2 restart, 3 shut down
     Media(u8),  // quick settings' player: 0 previous, 1 play / pause, 2 next
     Keyboard,   // the on-screen keyboard button in the Start search field
     Store,      // the mod store banner, always at the top of Start
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StartPage {
+    Pinned,
+    AllApps,
+}
+
+#[derive(Clone, Copy)]
+struct OpenPinGroup {
+    idx: usize,
+    from: RECT,
+    t0: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PinDragSrc {
+    Top(usize),
+    Member { group: usize, member: usize },
+}
+
+#[derive(Clone, Copy)]
+struct PinDrag {
+    src: PinDragSrc,
+    down: (i32, i32),
+    cur: (i32, i32),
+    active: bool,
 }
 
 struct Net {
@@ -160,6 +193,10 @@ thread_local! {
     static ICONS: RefCell<HashMap<Vec<u16>, HICON>> = RefCell::new(HashMap::new()); // by path: the app list is reloaded and reordered
     static ICON_RETRY: RefCell<HashSet<Vec<u16>>> = RefCell::new(HashSet::new()); // paths whose icon failed once: retried once
     static SEL: Cell<usize> = const { Cell::new(0) }; // Start: the row Enter opens (arrow keys move it)
+    static START_PAGE: Cell<StartPage> = const { Cell::new(StartPage::AllApps) };
+    static OPEN_PIN_GROUP: Cell<Option<OpenPinGroup>> = const { Cell::new(None) };
+    static GROUP_RENAME: RefCell<Option<String>> = const { RefCell::new(None) };
+    static PIN_DRAG: Cell<Option<PinDrag>> = const { Cell::new(None) };
     static OVER: Cell<Option<Act>> = const { Cell::new(None) };
     static DRAG: Cell<u8> = const { Cell::new(0) }; // 0 none, 1 volume slider, 2 brightness slider
     static MENU_X: Cell<i32> = const { Cell::new(0) };
@@ -316,7 +353,7 @@ fn flip_layout(q: &str) -> String {
 
 // ---------- apps pinned to the Start panel (empty at first; added from right-click menus) ----------
 
-static PINNED: Mutex<Vec<String>> = Mutex::new(Vec::new()); // paths of .lnk / .exe files, in the order they were added
+static PIN_LAYOUT: Mutex<crate::start_pins::PinLayout> = Mutex::new(crate::start_pins::PinLayout { items: Vec::new() });
 
 fn wstr(w: &[u16]) -> String {
     String::from_utf16_lossy(&w[..w.iter().position(|&c| c == 0).unwrap_or(w.len())])
@@ -467,16 +504,58 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
             v
         }
         Kind::Start => {
-            let f = filtered();
             let s = SCROLL.get();
-            let mut v: Vec<_> = (0..start_rows()).filter(|i| s + i < f.len()).map(|i| (app_rect(w, i), Act::App(s + i))).collect();
+            let query_empty = QUERY.with_borrow(|q| q.is_empty());
+            let mut v: Vec<_> = if showing_pinned() {
+                let pin_len = PIN_LAYOUT.lock().unwrap().items.len();
+                (0..start_rows()).filter(|i| s + i < pin_len).map(|i| (app_rect(w, i), Act::PinItem(s + i))).collect()
+            } else {
+                let f = filtered();
+                (0..start_rows()).filter(|i| s + i < f.len()).map(|i| (app_rect(w, i), Act::App(s + i))).collect()
+            };
             if crate::opt(crate::Opt::NoStore) == 0 {
                 v.push((r(20, 66, w - 20, 118), Act::Store));
             }
+            if query_empty && (showing_pinned() || !PIN_LAYOUT.lock().unwrap().is_empty()) {
+                v.push((header_toggle_rect(w), Act::StartPageToggle));
+            }
             v.extend((0..4u8).map(|i| (r(w - 16 - 4 * 44 + 44 * i as i32, h - 52, w - 16 - 4 * 44 + 44 * (i as i32 + 1) - 4, h - 12), Act::Power(i))));
             v.push((r(w - 58, 24, w - 26, 52), Act::Keyboard)); // inside the search field, at its right end
+            if showing_pinned() {
+                if let Some((_, _, members)) = open_group_snapshot() {
+                    let card = group_card_rect(w, h, members.len());
+                    v.push((r(0, 0, w, h), Act::PinGroupBackdrop));
+                    v.push((card, Act::PinGroupCard));
+                    v.push((group_title_rect(card), Act::PinGroupTitle));
+                    for j in 0..members.len() {
+                        let mrc = group_member_rect(card, j);
+                        if mrc.bottom <= card.bottom {
+                            v.push((mrc, Act::PinGroupMember(j)));
+                        }
+                    }
+                }
+            }
             v
         }
+    }
+}
+
+fn handle_group_rename_char(c: u32) {
+    match c {
+        27 => GROUP_RENAME.set(None), // Esc cancels rename without closing the group card
+        13 => commit_group_rename(),
+        8 => _ = GROUP_RENAME.with_borrow_mut(|r| r.as_mut().and_then(String::pop)),
+        127 => GROUP_RENAME.with_borrow_mut(|r| if let Some(buf) = r.as_mut() {
+            let t = buf.trim_end().len();
+            buf.truncate(buf[..t].rfind(' ').map_or(0, |i| i + 1));
+        }),
+        _ => if let Some(ch) = char::from_u32(c).filter(|&ch| c >= 32 && !matches!(ch, '[' | ']')) {
+            GROUP_RENAME.with_borrow_mut(|r| if let Some(buf) = r.as_mut() {
+                if buf.chars().count() < 40 {
+                    buf.push(ch);
+                }
+            });
+        },
     }
 }
 
@@ -547,6 +626,9 @@ const MHEAD_H: i32 = 58;
 
 /// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
 pub fn close() {
+    OPEN_PIN_GROUP.set(None);
+    GROUP_RENAME.set(None);
+    PIN_DRAG.set(None);
     let h = FH.replace(null_mut());
     if FLY.replace(None) == Some(Kind::Start) {
         start_changed();
@@ -729,6 +811,11 @@ pub fn toggle(k: Kind) {
             Kind::Cal => crate::notif::refresh(),
             Kind::Start => {
                 pinned_load(); // the search card (rs-launcher) can add to this list from another process
+                let has_pins = !PIN_LAYOUT.lock().unwrap().is_empty();
+                START_PAGE.set(if has_pins { StartPage::Pinned } else { StartPage::AllApps });
+                OPEN_PIN_GROUP.set(None);
+                GROUP_RENAME.set(None);
+                PIN_DRAG.set(None);
                 let empty = APPS.lock().unwrap().is_empty();
                 let stale = now_ms().saturating_sub(LAST_APPS_LOAD.load(Relaxed)) >= 60_000;
                 if empty || stale {
@@ -1005,6 +1092,27 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                 close();
             }
         }
+        Act::StartPageToggle => {
+            let next = if START_PAGE.get() == StartPage::Pinned { StartPage::AllApps } else { StartPage::Pinned };
+            START_PAGE.set(next);
+            SCROLL.set(0);
+            SEL.set(0);
+            OPEN_PIN_GROUP.set(None);
+            GROUP_RENAME.set(None);
+            PIN_DRAG.set(None);
+        }
+        Act::PinGroupBackdrop => {
+            commit_group_rename();
+            OPEN_PIN_GROUP.set(None);
+            GROUP_RENAME.set(None);
+        }
+        Act::PinGroupCard => {
+            commit_group_rename();
+        }
+        Act::PinGroupTitle => {
+            start_group_rename();
+        }
+        Act::PinItem(_) | Act::PinGroupMember(_) => {}
         Act::Power(p) => {
             if p >= 2 && CONFIRM.get() != p as i32 {
                 CONFIRM.set(p as i32); // first click only arms it
@@ -1132,10 +1240,29 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
             InvalidateRect(hw, null(), 0);
         }
+        WM_CAPTURECHANGED => {
+            PIN_DRAG.set(None);
+            InvalidateRect(hw, null(), 0);
+        }
         WM_MOUSEMOVE => {
             if let Some((t, down, _)) = TILE_GRAB.get() {
                 TILE_GRAB.set(Some((t, down, (x, y))));
                 InvalidateRect(hw, null(), 0);
+            }
+            if let Some(mut d) = PIN_DRAG.get() {
+                if !d.active && (wp & 1) == 0 /* MK_LBUTTON */ {
+                    PIN_DRAG.set(None);
+                } else {
+                    d.cur = (x, y);
+                    if !d.active && drag_crossed(d.down, d.cur) {
+                        d.active = true;
+                        SetCapture(hw);
+                    }
+                    PIN_DRAG.set(Some(d));
+                    if d.active {
+                        InvalidateRect(hw, null(), 0);
+                    }
+                }
             }
             if DRAG.get() != 0 {
                 let want = if DRAG.get() == 1 { Act::VolSlide } else { Act::BrightSlide };
@@ -1157,6 +1284,13 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 if let Act::Tile(i) = a {
                     TILE_GRAB.set(Some((i, (x, y), (x, y))));
                     SetCapture(hw);
+                } else if let Act::PinItem(idx) = a {
+                    PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false }));
+                } else if let Act::PinGroupMember(member) = a {
+                    commit_group_rename();
+                    if let Some(og) = OPEN_PIN_GROUP.get() {
+                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Member { group: og.idx, member }, down: (x, y), cur: (x, y), active: false }));
+                    }
                 } else {
                     run_act(a, rc, x);
                 }
@@ -1168,6 +1302,27 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         WM_RBUTTONUP => {
             match (k, act_at(k, x, y)) {
                 (Kind::Start, Some((_, Act::App(i)))) => app_menu(hw, i, x, y),
+                (Kind::Start, Some((_, Act::PinItem(idx)))) => {
+                    let path = PIN_LAYOUT.lock().unwrap().items.get(idx).and_then(|it| match it {
+                        crate::start_pins::StartItem::App(p) => Some(p.clone()),
+                        crate::start_pins::StartItem::Group { .. } => None,
+                    });
+                    if let Some(path) = path {
+                        app_menu_path(hw, &path, x, y);
+                    }
+                }
+                (Kind::Start, Some((_, Act::PinGroupMember(m)))) => {
+                    commit_group_rename();
+                    let path = OPEN_PIN_GROUP.get().and_then(|og| {
+                        PIN_LAYOUT.lock().unwrap().items.get(og.idx).and_then(|it| match it {
+                            crate::start_pins::StartItem::Group { apps, .. } => apps.get(m).cloned(),
+                            _ => None,
+                        })
+                    });
+                    if let Some(path) = path {
+                        app_menu_path(hw, &path, x, y);
+                    }
+                }
                 (Kind::Start, Some((_, Act::Power(1)))) => {
                     let mut at = POINT { x, y };
                     ClientToScreen(hw, &mut at);
@@ -1202,6 +1357,9 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
         }
         WM_LBUTTONUP => {
+            if let Some(d) = PIN_DRAG.take() {
+                finish_pin_drag(hw, d, x, y);
+            }
             if let Some(g) = TILE_GRAB.take() {
                 ReleaseCapture();
                 match tile_under(x, y) {
@@ -1226,16 +1384,16 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
         }
         WM_MOUSEWHEEL => {
-            if k == Kind::Start {
+            if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() {
                 let up = (wp >> 16) as i16 > 0;
                 let st = if grid() { GRID_COLS } else { 2 };
                 SCROLL.set(if up { SCROLL.get().saturating_sub(st) } else { (SCROLL.get() + st).min(scroll_max()) });
                 InvalidateRect(hw, null(), 0);
             }
         }
-        WM_KEYDOWN if k == Kind::Start && (wp == VK_DOWN as usize || wp == VK_UP as usize || grid() && (wp == VK_LEFT as usize || wp == VK_RIGHT as usize)) => {
+        WM_KEYDOWN if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && (wp == VK_DOWN as usize || wp == VK_UP as usize || grid() && (wp == VK_LEFT as usize || wp == VK_RIGHT as usize)) => {
             // arrows move the row (the tile) Enter opens; the list scrolls to keep it in view
-            let n = filtered().len();
+            let n = start_item_count();
             if n > 0 {
                 let st = if wp == VK_DOWN as usize || wp == VK_UP as usize { start_step() } else { 1 };
                 let s = if wp == VK_DOWN as usize || wp == VK_RIGHT as usize { (SEL.get() + st).min(n - 1) } else { SEL.get().saturating_sub(st) };
@@ -1257,11 +1415,15 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 }
             } else if k == Kind::Cal && REM_TEXT.with_borrow(|t| !t.is_empty()) {
                 REM_TEXT.set(String::new()); // Esc clears the field first, the next one closes
+            } else if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) {
+                handle_group_rename_char(c);
             } else if c == 27 {
                 if CTX.with_borrow(|c| c.is_some()) {
                     CTX.set(None);
                 } else if PASS.with_borrow(|p| p.is_some()) {
                     PASS.set(None);
+                } else if k == Kind::Start && OPEN_PIN_GROUP.get().is_some() {
+                    OPEN_PIN_GROUP.set(None); // Esc closes the group card without closing Start
                 } else if k == Kind::Start && QUERY.with_borrow(|q| !q.is_empty()) {
                     QUERY.set(String::new()); // Esc clears the search first, the next one closes
                     QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
@@ -1303,9 +1465,16 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 }
             } else if k == Kind::Start {
                 if c == 13 {
-                    if launch(SEL.get()) {
-                        close();
-                        return 0;
+                    if OPEN_PIN_GROUP.get().is_none() {
+                        let launched = if showing_pinned() {
+                            activate_pin_item(size(Kind::Start).0, SEL.get())
+                        } else {
+                            launch(SEL.get())
+                        };
+                        if launched {
+                            close();
+                            return 0;
+                        }
                     }
                 } else {
                     let mut changed = false;
@@ -1327,6 +1496,9 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                         }
                     });
                     if changed {
+                        OPEN_PIN_GROUP.set(None);
+                        GROUP_RENAME.set(None);
+                        PIN_DRAG.set(None);
                         QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
                         SCROLL.set(0);
                         SEL.set(0);
