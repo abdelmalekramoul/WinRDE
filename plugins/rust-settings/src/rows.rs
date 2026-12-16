@@ -110,6 +110,12 @@ pub(super) fn display_rows() -> Vec<Row> {
         Row::Cycle(t!("Масштаб", "Scale", ja: "拡大縮小", pt: "Escala", zh: "缩放", es: "Escala", de: "Skalierung", fr: "Échelle", tr: "Ölçek", tw: "縮放比例", ko: "배율").into(), scale_text, Op::Scale),
         Row::Cycle(t!("Ориентация", "Orientation", ja: "向き", pt: "Orientação", zh: "方向", es: "Orientación", de: "Ausrichtung", tr: "Yön", tw: "顯示方向", ko: "화면 방향").into(), orient_text, Op::Orient),
         Row::Switch(t!("HDR", "HDR", ja: "HDR", pt: "HDR", zh: "HDR").into(), hdr_on, Op::Hdr),
+    ]);
+    // the topbar's bar on a second display, or none there; the main display always keeps its own
+    if display::layout().len() > 1 && topbar_installed() {
+        rows.push(Row::Switch(t!("Панель задач на этом дисплее", "Taskbar on this display", ja: "このディスプレイにタスクバーを表示", pt: "Barra de tarefas nesta tela", zh: "在此显示器上显示任务栏", es: "Barra de tareas en esta pantalla", de: "Taskleiste auf diesem Bildschirm", fr: "Barre des tâches sur cet écran", tr: "Bu ekranda görev çubuğu", tw: "在此顯示器上顯示工作列", ko: "이 디스플레이에 작업 표시줄 표시").into(), bar_here_on, Op::BarHere));
+    }
+    rows.extend([
         head(t!("Цвет", "Colour", ja: "色", pt: "Cor", zh: "颜色", es: "Color", de: "Farbe", fr: "Couleur", tr: "Renk", tw: "色彩", ko: "색상")),
         Row::Cycle(t!("Ночной свет", "Night light", ja: "夜間モード", pt: "Luz noturna", zh: "夜间模式", es: "Luz nocturna", de: "Nachtlicht", fr: "Éclairage nocturne", tr: "Gece ışığı", tw: "夜間光線", ko: "야간 모드").into(), ext::night_text, Op::Night),
     ]);
@@ -325,6 +331,11 @@ pub(super) fn pages() -> Vec<Page> {
             ],
         },
     ]
+}
+
+/// The topbar is installed: only it reads the list of displays without a taskbar.
+fn topbar_installed() -> bool {
+    std::path::PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join(r"topbar\topbar.exe").is_file()
 }
 
 pub(super) fn winrust_home() -> std::path::PathBuf {

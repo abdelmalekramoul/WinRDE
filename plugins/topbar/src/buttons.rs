@@ -142,8 +142,12 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     if opt(Opt::OwnMonitor) != 0 && second::enabled() {
         // Asked by geometry, never by the bar window's current monitor: a bar that slides away (fullscreen, auto-hide)
         // can end up at the other monitor's edge, which made the secondary bar think it had no windows (pins only).
-        let of = |w: HWND| unsafe { mon_id(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)) };
         let main = unsafe { mon_id(MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTONEAREST)) };
+        // a display without a taskbar has no bar to show its windows: they go on the primary one
+        let of = |w: HWND| match unsafe { mon_id(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)) } {
+            m if m == main || second::has_bar(m) => m,
+            _ => main,
+        };
         (btns, primary) = by_monitor(btns, main, of);
     }
     PRIMARY_N.set(primary);

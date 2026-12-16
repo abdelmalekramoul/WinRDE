@@ -4,11 +4,63 @@
 //! previews or app menus; a button with several windows steps through them.
 use super::*;
 use super::workarea::{bar_rect, work};
-use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR};
+use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR, MONITORINFOEXW};
 
 thread_local! {
     static BARS: RefCell<Vec<(HWND, [i32; 4])>> = const { RefCell::new(Vec::new()) }; // window and its monitor (l, t, r, b)
     static HOT: Cell<(HWND, i32)> = const { Cell::new((null_mut(), NONE)) };
+    static HIDDEN: RefCell<(u64, String)> = const { RefCell::new((0, String::new())) }; // (read at, the displays without a bar)
+    static APPLIED: RefCell<Option<String>> = const { RefCell::new(None) }; // the list the bars and taskbars follow now
+}
+
+/// The displays without a taskbar (rust-settings' Display page writes the list), read at most once a second.
+fn hidden() -> String {
+    let now = unsafe { now_ms() };
+    HIDDEN.with_borrow_mut(|(at, list)| {
+        if now.saturating_sub(*at) > 1000 {
+            (*at, *list) = (now, winrust_common::bar_displays::list());
+        }
+        list.clone()
+    })
+}
+
+/// No taskbar on this display (`dev` is its GDI name, \\.\DISPLAY2). The main display is never asked.
+fn hidden_display(list: &str, dev: &[u16]) -> bool {
+    !list.is_empty() && winrust_common::bar_displays::monitor_key(dev).is_some_and(|k| winrust_common::bar_displays::listed(list, &k))
+}
+
+/// Explorer's taskbar `t` of another monitor sits on a display without a taskbar.
+pub(crate) unsafe fn hidden_at(t: HWND) -> bool {
+    let list = hidden();
+    if list.is_empty() {
+        return false;
+    }
+    let mut mi: MONITORINFOEXW = zeroed();
+    mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    GetMonitorInfoW(MonitorFromWindow(t, MONITOR_DEFAULTTONEAREST), &mut mi as *mut _ as *mut MONITORINFO) != 0
+        && mi.monitorInfo.dwFlags & 1 == 0 // MONITORINFOF_PRIMARY
+        && hidden_display(&list, &mi.szDevice)
+}
+
+/// A display was taken off or put back on the list: the bars follow, and Explorer's taskbar comes back on a display that is
+/// back on the list while the bar keeps to the primary monitor. Once a second, from the bar's timer.
+pub(crate) unsafe fn follow_hidden() {
+    let list = hidden();
+    if APPLIED.with_borrow(|a| a.as_ref() == Some(&list)) {
+        return;
+    }
+    sync();
+    let hide = ours_to_hide();
+    for t in tray().into_iter().skip(1).filter(|t| !t.is_null() && !hide.contains(t)) {
+        ShowWindow(t, SW_SHOWNA);
+    }
+    hide_taskbar_if_shown();
+    refresh_windows(); // the buttons follow at once: that display's windows move to the primary bar or back to their own
+}
+
+/// The monitor of `id` (`mon_id`) has a bar of its own. False for one without a taskbar: its windows go on the primary bar.
+pub(crate) fn has_bar(id: isize) -> bool {
+    bars().iter().any(|(_, m)| ((m[0] as i64) << 32 | (m[1] as i64 & 0xffff_ffff)) as isize == id)
 }
 
 fn off_marker() -> PathBuf {
@@ -22,8 +74,8 @@ pub(crate) fn enabled() -> bool {
 pub(crate) fn set_enabled(on: bool) {
     let _ = if on { std::fs::remove_file(off_marker()) } else { std::fs::write(off_marker(), "1") };
     if !on {
-        for &t in unsafe { tray() }.iter().skip(1) {
-            unsafe { ShowWindow(t, SW_SHOWNA) }; // our bars go: explorer's own come back on those monitors
+        for &t in unsafe { tray() }.iter().skip(1).filter(|&&t| !unsafe { hidden_at(t) }) {
+            unsafe { ShowWindow(t, SW_SHOWNA) }; // our bars go: explorer's own come back on those monitors (not on a display without a taskbar)
         }
     }
 }
@@ -38,28 +90,36 @@ fn rect([left, top, right, bottom]: [i32; 4]) -> RECT {
 
 /// Every monitor but the primary one.
 pub unsafe fn others() -> Vec<[i32; 4]> {
-    monitors().into_iter().map(|(m, _)| m).collect()
+    monitors().into_iter().map(|(m, ..)| m).collect()
 }
 
 /// Every monitor but the primary one and its current work area, for the drift check in main.
 pub(crate) unsafe fn work_areas() -> Vec<([i32; 4], [i32; 4])> {
     if !enabled() { return Vec::new(); }
-    monitors()
+    with_bar()
 }
 
-/// Every monitor but the primary one: (monitor rect, current work area).
-unsafe fn monitors() -> Vec<([i32; 4], [i32; 4])> {
+/// The other monitors that get a bar: all but the displays without a taskbar. (monitor rect, current work area)
+unsafe fn with_bar() -> Vec<([i32; 4], [i32; 4])> {
+    let list = hidden();
+    monitors().into_iter().filter(|(.., dev)| !hidden_display(&list, dev)).map(|(m, w, _)| (m, w)).collect()
+}
+
+type Monitor = ([i32; 4], [i32; 4], [u16; 32]);
+
+/// Every monitor but the primary one: (monitor rect, current work area, GDI name).
+unsafe fn monitors() -> Vec<Monitor> {
     unsafe extern "system" fn each(m: HMONITOR, _: HDC, _: *mut RECT, lp: LPARAM) -> i32 {
-        let mut mi: MONITORINFO = zeroed();
-        mi.cbSize = size_of::<MONITORINFO>() as u32;
-        if GetMonitorInfoW(m, &mut mi) != 0 && mi.dwFlags & 1 == 0 {
+        let mut mi: MONITORINFOEXW = zeroed();
+        mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(m, &mut mi as *mut _ as *mut MONITORINFO) != 0 && mi.monitorInfo.dwFlags & 1 == 0 {
             // MONITORINFOF_PRIMARY
-            let (r, w) = (mi.rcMonitor, mi.rcWork);
-            (*(lp as *mut Vec<([i32; 4], [i32; 4])>)).push(([r.left, r.top, r.right, r.bottom], [w.left, w.top, w.right, w.bottom]));
+            let (r, w) = (mi.monitorInfo.rcMonitor, mi.monitorInfo.rcWork);
+            (*(lp as *mut Vec<Monitor>)).push(([r.left, r.top, r.right, r.bottom], [w.left, w.top, w.right, w.bottom], mi.szDevice));
         }
         1
     }
-    let mut v: Vec<([i32; 4], [i32; 4])> = Vec::new();
+    let mut v: Vec<Monitor> = Vec::new();
     EnumDisplayMonitors(null_mut(), null(), Some(each), &mut v as *mut _ as LPARAM);
     v
 }
@@ -77,7 +137,8 @@ pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
 
 /// Creates, moves or removes the bars to match the monitors and settings. Called whenever the main bar is placed.
 pub(crate) unsafe fn sync() {
-    let want = if enabled() { others() } else { Vec::new() };
+    APPLIED.set(Some(hidden()));
+    let want: Vec<[i32; 4]> = if enabled() { with_bar().into_iter().map(|(m, _)| m).collect() } else { Vec::new() };
     if bars().iter().map(|b| b.1).ne(want.iter().copied()) {
         release();
         let hi = GetModuleHandleW(null());

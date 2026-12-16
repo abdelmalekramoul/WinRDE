@@ -823,6 +823,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             repaint_if_changed(hwnd, false);
         }
         WM_TIMER => {
+            second::follow_hidden(); // a display taken off or put back on the list in rust-settings
             hide_taskbar_if_shown();
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
             refresh_status();

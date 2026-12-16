@@ -99,6 +99,7 @@ enum Op {
     Monitor,  // which display the rows below act on
     Topology, // extend / duplicate / one screen only
     Primary,  // make the selected display the main one
+    BarHere,  // the topbar's taskbar on the selected display (not the main one)
     Screen,
     Sleep,
     Plan,

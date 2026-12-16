@@ -66,6 +66,13 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::Mute => audio::set_mute(false, !audio::muted(false).unwrap_or(false)),
         Op::MicMute => audio::set_mute(true, !audio::muted(true).unwrap_or(false)),
         Op::Primary => drop(display::make_primary()),
+        Op::BarHere => {
+            // the topbar reads the list once a second
+            if let (Some(key), Some(on)) = (display::selected_key(), bar_here_on()) {
+                let _ = winrust_common::bar_displays::set_hidden(&key, on);
+            }
+            bar_here_changed();
+        }
         Op::Hdr => {
             if let Some(on) = display::hdr() {
                 display::set_hdr(!on);
