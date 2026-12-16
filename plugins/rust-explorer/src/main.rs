@@ -1974,6 +1974,15 @@ fn main() {
                 continue;
             }
             if desk() && desk::context_key(&msg) { continue; }
+            // Shift+F10 arrives as WM_SYSKEYDOWN, which the list never reports as LVN_KEYDOWN: open the same menu as VK_APPS.
+            // Only the list or the window itself: while an edit has focus its own menu must stay untouched (#670).
+            if !desk() && (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) && msg.wParam == 0x79 /* VK_F10 */
+                && GetKeyState(VK_SHIFT as i32) < 0 && msg.lParam & (1 << 30) == 0
+            {
+                let list = ST.with_borrow(|st| st.list);
+                let root = GetAncestor(msg.hwnd, GA_ROOT);
+                if msg.hwnd == list || msg.hwnd == root { keyboard_menu(root, list); continue; }
+            }
             // Alt+Left / Right / Up / Enter arrive as WM_SYSKEYDOWN at the list, which never reports them: handle them here
             if msg.message == WM_SYSKEYDOWN && !desk() {
                 let act = match msg.wParam { 0x25 => 1, 0x27 => 2, 0x0D => 3, 0x26 => 4, _ => 0 };

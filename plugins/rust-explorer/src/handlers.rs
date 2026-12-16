@@ -194,22 +194,10 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 PostMessageW(h, WM_NAV, 4, 0);
             }
             NM_RCLICK if nm.hwndFrom == list && !desk() => {
-                if showing_drives() {
-                    let i = (*(lp as *const NMITEMACTIVATE)).iItem as isize;
-                    if let Some(drive) = drive_at(i) {
-                        let menu = CreatePopupMenu();
-                        menu::item(menu, 1, "\u{E838}", t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기"), false);
-                        menu::item(menu, 2, "\u{E946}", t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容"), false);
-                        match menu::track(h, menu) { 1 => load(h, drive), 2 => properties(&drive), _ => {} }
-                    } else { bg_menu(h, None); }
-                    return 1;
-                }
-                let (_, dir, paths) = selected();
-                if !paths.is_empty() {
-                    let mut at = (*(lp as *const NMITEMACTIVATE)).ptAction;
-                    windows_sys::Win32::Graphics::Gdi::ClientToScreen(list, &mut at);
-                    item_menu(h, &dir, &paths, Some(at));
-                } else { bg_menu(h, None); }
+                let a = &*(lp as *const NMITEMACTIVATE);
+                let mut at = a.ptAction;
+                windows_sys::Win32::Graphics::Gdi::ClientToScreen(list, &mut at);
+                list_menu(h, a.iItem as isize, at);
                 return 1; // else WM_CONTEXTMENU opens a second menu (#262)
             }
             LVN_COLUMNCLICK => {
@@ -269,6 +257,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     0x08 => if let Some(p) = up_target(&dir) { load(h, p) },
                     0x1B if jobs::busy() => { jobs::cancel(); return 0; } // Esc stops packing / unpacking
                     0x2E if !paths.is_empty() && !in_zip() => { let _ = sh::fileop(h, if shift { sh::Op::Erase } else { sh::Op::Delete }, &paths, &dir); }
+                    0x44 if ctrl && !paths.is_empty() && !in_zip() => { let _ = sh::fileop(h, sh::Op::Delete, &paths, &dir); } // Ctrl+D: to the Recycle Bin, like Delete (#678)
                     // Space: a quick look. Pictures open in photoview, videos / text / anything else in its default app
                     0x20 if !desk() => if let Some(p) = paths.first().filter(|p| p.is_file()) { activate(h, p.clone(), false); },
                     0x71 if !this_pc(&dir) && !in_zip() => {
@@ -284,7 +273,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         put(edit, EM_SETSEL, 0, -1);
                         return 0;
                     }
-                    0x5D if !desk() && !paths.is_empty() => item_menu(h, &dir, &paths, None),
+                    0x5D if !desk() => keyboard_menu(h, list), // the context-menu key (#670)
                     0x43 if ctrl && shift && !alt && !paths.is_empty() => {
                         // Ctrl+Shift+C: Copy as path, matching Windows Explorer's quoted CRLF format (#610, #615)
                         let _ = sh::clip_text(h, &path_text(&paths));
@@ -292,6 +281,10 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     }
                     0x43 | 0x58 if ctrl && !paths.is_empty() => { // from a zip: real files in the temp folder, and only a copy (nothing can be cut out of an archive)
                         match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, vk == 0x58 && !in_zip()); } Err(e) => warn(h, &e) }
+                        return 0;
+                    }
+                    0x2D if ctrl && !paths.is_empty() => { // Ctrl+Insert: copy (#670)
+                        match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, false); } Err(e) => warn(h, &e) }
                         return 0;
                     }
                     0x41 if ctrl => { // Ctrl+A: select all (state mask LVIS_SELECTED, item -1 = every row)
@@ -302,6 +295,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         return 0;
                     }
                     0x56 if ctrl && !this_pc(&dir) => paste(h, &dir),
+                    0x2D if shift && !ctrl && !this_pc(&dir) => paste(h, &dir), // Shift+Insert: paste (#670)
                     // Ctrl+N: another tab, like the + button; Ctrl+Shift+N (and Ctrl+N on the desktop, which has no tabs): a new
                     // folder with its name box open, as in Explorer
                     0x4E if ctrl && !shift && !desk() && !this_pc(&dir) => tab_new(),
@@ -357,4 +351,32 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
             _ => {}
         }
         0
+}
+
+/// The menu for row `i` (-1: none) of a folder window, opened at `at` (screen): a drive's own menu, the item menu of the
+/// selection, or the background menu. A right click and the keyboard (#670) both open it.
+unsafe fn list_menu(h: HWND, i: isize, at: POINT) {
+    if showing_drives() {
+        if let Some(drive) = drive_at(i) {
+            let menu = CreatePopupMenu();
+            menu::item(menu, 1, "\u{E838}", t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기"), false);
+            menu::item(menu, 2, "\u{E946}", t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容"), false);
+            match menu::track(h, menu) { 1 => load(h, drive), 2 => properties(&drive), _ => {} }
+        } else { bg_menu(h, Some(at)); }
+        return;
+    }
+    let (_, dir, paths) = selected();
+    if !paths.is_empty() { item_menu(h, &dir, &paths, Some(at)); }
+    else { bg_menu(h, Some(at)); }
+}
+
+/// The context-menu key and Shift+F10 in a folder window: the menu under the focused selected row, or the background menu
+/// at the list's corner when nothing is selected. The desktop has its own desk::context_menu (#670).
+pub(super) unsafe fn keyboard_menu(h: HWND, list: HWND) {
+    use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+    let i = put(list, LVM_GETNEXTITEM, usize::MAX, (LVNI_FOCUSED | LVNI_SELECTED) as isize);
+    let mut r = RECT { left: LVIR_LABEL as i32, ..std::mem::zeroed() };
+    let mut at = if i >= 0 && put(list, LVM_GETITEMRECT, i as usize, &mut r as *mut _ as isize) != 0 { POINT { x: r.left, y: r.bottom } } else { POINT { x: ui::sc(8), y: ui::sc(8) } };
+    ClientToScreen(list, &mut at);
+    list_menu(h, i, at);
 }
