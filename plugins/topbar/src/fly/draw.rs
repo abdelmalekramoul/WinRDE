@@ -76,22 +76,88 @@ pub(super) unsafe fn fill_outline_alpha(dc: HDC, rc: RECT, fill_argb: u32, strok
     GdipDeleteGraphics(g);
 }
 
+thread_local! {
+    static FLY_BUF: Cell<(HDC, HBITMAP, HGDIOBJ, i32, i32)> = const { Cell::new((null_mut(), null_mut(), null_mut(), 0, 0)) };
+    static FLY_FONTS: Cell<(u64, [HFONT; 10])> = const { Cell::new((0, [null_mut(); 10])) };
+}
+
+pub(super) unsafe fn clear_paint_cache() {
+    clear_drag_bg();
+    let (dc, bmp, old, _, _) = FLY_BUF.replace((null_mut(), null_mut(), null_mut(), 0, 0));
+    if !dc.is_null() {
+        SelectObject(dc, old);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+    }
+    let (_, fonts) = FLY_FONTS.replace((0, [null_mut(); 10]));
+    for f in fonts {
+        if !f.is_null() {
+            DeleteObject(f);
+        }
+    }
+}
+
+unsafe fn backbuffer(wdc: HDC, w: i32, h: i32) -> HDC {
+    let (dc, bmp, old, bw, bh) = FLY_BUF.get();
+    if !dc.is_null() && bw == w && bh == h {
+        return dc;
+    }
+    if !dc.is_null() {
+        SelectObject(dc, old);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+    }
+    let ndc = CreateCompatibleDC(wdc);
+    let nbmp = CreateCompatibleBitmap(wdc, w, h);
+    let nold = SelectObject(ndc, nbmp);
+    FLY_BUF.set((ndc, nbmp, nold, w, h));
+    ndc
+}
+
+unsafe fn cached_fonts() -> [HFONT; 10] {
+    let key = ((SCALE.get().to_bits() as u64) << 8) | style() as u64;
+    let (k0, existing) = FLY_FONTS.get();
+    if k0 == key && !existing[0].is_null() {
+        return existing;
+    }
+    for f in existing {
+        if !f.is_null() {
+            DeleteObject(f);
+        }
+    }
+    let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
+    let font = |f: &[u16], px: i32, wt: i32| CreateFontW(-sc(px), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
+    let fonts = [
+        font(&face, 13, 400),  // 0 f_txt
+        font(&face, 12, 400),  // 1 f_small
+        font(&gface, 16, 400), // 2 f_glyph
+        font(&face, 15, 600),  // 3 f_title
+        font(&face, 34, 600),  // 4 f_big
+        font(&face, 13, 600),  // 5 f_semi
+        font(&face, 18, 700),  // 6 f_head
+        font(&gface, 11, 400), // 7 f_gs
+        font(&face, 12, 600),  // 8 f_label
+        font(&face, 11, 400),  // 9 f_tiny
+    ];
+    FLY_FONTS.set((key, fonts));
+    fonts
+}
+
 pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hw, &mut ps);
     let mut cr: RECT = zeroed();
     GetClientRect(hw, &mut cr);
     BUSY.set(false);
-    let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, cr.right, cr.bottom));
-    let old = SelectObject(dc, bmp);
-    fill(dc, cr, if style().light() { mix(pal().bg, pal().dim, 0.3) } else { mix(pal().bg, pal().text, 0.12) }, sc(16));
-    fill(dc, inset(cr, 1), pal().bg, sc(16));
-    winrust_common::style::backdrop(dc, inset(cr, 1), sc(100) as f32 / 100.0);
+    let dc = backbuffer(wdc, cr.right, cr.bottom);
+    let reuse_drag_bg = k == Kind::Start && start_drag_bg_ready(cr.right, cr.bottom);
+    if !reuse_drag_bg {
+        fill(dc, cr, if style().light() { mix(pal().bg, pal().dim, 0.3) } else { mix(pal().bg, pal().text, 0.12) }, sc(16));
+        fill(dc, inset(cr, 1), pal().bg, sc(16));
+        winrust_common::style::backdrop(dc, inset(cr, 1), sc(100) as f32 / 100.0);
+    }
     SetBkMode(dc, TRANSPARENT as i32);
-    let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
-    let font = |f: &[u16], px: i32, wt: i32| CreateFontW(-sc(px), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
-    let (f_txt, f_small, f_glyph, f_title, f_big) = (font(&face, 13, 400), font(&face, 12, 400), font(&gface, 16, 400), font(&face, 15, 600), font(&face, 34, 600));
-    let (f_semi, f_head, f_gs, f_label, f_tiny) = (font(&face, 13, 600), font(&face, 18, 700), font(&gface, 11, 400), font(&face, 12, 600), font(&face, 11, 400));
+    let [f_txt, f_small, f_glyph, f_title, _f_big, f_semi, _f_head, f_gs, f_label, f_tiny] = cached_fonts();
     let of = SelectObject(dc, f_txt);
     let (w, h) = size(k);
     // hover highlight that fades; the key is the element's position (flyout keys start at 1_000_000)
@@ -106,12 +172,6 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
 
     BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, of);
-    for f in [f_txt, f_small, f_glyph, f_title, f_big, f_semi, f_head, f_gs, f_label, f_tiny] {
-        DeleteObject(f);
-    }
-    SelectObject(dc, old);
-    DeleteObject(bmp);
-    DeleteDC(dc);
     vsync_set(hw, BUSY.get());
     EndPaint(hw, &ps);
 }

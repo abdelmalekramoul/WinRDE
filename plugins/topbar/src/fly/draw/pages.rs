@@ -622,9 +622,92 @@ unsafe fn draw_pin_tile(dc: HDC, rc: RECT, item: &crate::start_pins::StartItem, 
     }
 }
 
+thread_local! {
+    // Cached static Start backdrop (Search + Store + Pinned header + All + Footer, minus Pinned tiles) during top-level drag.
+    static DRAG_BG: Cell<(HDC, HBITMAP, HGDIOBJ, i32, i32, i32, usize)> = const { Cell::new((null_mut(), null_mut(), null_mut(), 0, 0, 0, 0)) };
+}
+
+pub(super) unsafe fn clear_drag_bg() {
+    let (dc, bmp, old, _, _, _, _) = DRAG_BG.replace((null_mut(), null_mut(), null_mut(), 0, 0, 0, 0));
+    if !dc.is_null() {
+        SelectObject(dc, old);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+    }
+}
+
+pub(super) fn start_drag_bg_ready(pw: i32, ph: i32) -> bool {
+    let active_top = PIN_DRAG.get().is_some_and(|d| d.active && matches!(d.src, PinDragSrc::Top(_)));
+    if !active_top || OPEN_PIN_GROUP.get().is_some() || !QUERY.with_borrow(|q| q.is_empty()) {
+        return false;
+    }
+    let pin_count = PIN_LAYOUT.lock().unwrap().items.len();
+    let (dc, _, _, bw, bh, bsy, bpins) = DRAG_BG.get();
+    !dc.is_null() && bw == pw && bh == ph && bsy == SCROLL_Y.get() && bpins == pin_count
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_semi: HFONT, f_title: HFONT, f_label: HFONT) {
     let card = card();
+    let px = icon_px();
+    let active_drag = PIN_DRAG.get().filter(|d| d.active);
+    let q = QUERY.with_borrow(|q| q.clone());
+    let top_drag = active_drag.is_some_and(|d| matches!(d.src, PinDragSrc::Top(_))) && q.is_empty() && OPEN_PIN_GROUP.get().is_none();
+    let (pw, ph) = (sc(w), sc(h));
+    let sy = SCROLL_Y.get();
+    if top_drag && start_drag_bg_ready(pw, ph) {
+        let (bg_dc, _, _, _, _, _, _) = DRAG_BG.get();
+        BitBlt(dc, 0, 0, pw, ph, bg_dc, 0, 0, SRCCOPY);
+        let pin_items = PIN_LAYOUT.lock().unwrap().items.clone();
+        let drop_preview = active_drag.and_then(|d| pin_drop_preview(w, d));
+        let apps = APPS.lock().unwrap();
+        let vp_top = list_y();
+        let vp_bot = start_vp_bottom();
+        let cw = (w - 24) / GRID_COLS as i32;
+        let now = std::time::Instant::now();
+        let saved = SaveDC(dc);
+        IntersectClipRect(dc, 0, sc(vp_top), sc(w), sc(vp_bot));
+        for (idx, item) in pin_items.iter().enumerate() {
+            if active_drag.is_some_and(|d| d.src == PinDragSrc::Top(idx)) {
+                continue;
+            }
+            let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
+            let (gx, gy) = tile_glide_offset(&pin_item_glide_key(item), now);
+            let rc = start_node_rect(12 + c * cw, START_HEADER_H + row * PIN_H, 12 + (c + 1) * cw, START_HEADER_H + (row + 1) * PIN_H, sy);
+            let rc = RECT { left: rc.left + gx, top: rc.top + gy, right: rc.right + gx, bottom: rc.bottom + gy };
+            if rc.bottom <= sc(vp_top) || rc.top >= sc(vp_bot) {
+                continue;
+            }
+            draw_pin_tile(dc, rc, item, &apps, card, f_small, f_txt, px);
+        }
+        if !top_drag && let Some((target, crate::start_pins::DropAction::StackOn(_), target_rc)) = drop_preview {
+            if active_drag.is_some_and(|d| d.src != PinDragSrc::Top(target)) {
+                let ac = pal().accent;
+                let ac_rgb = (ac & 255) << 16 | (ac & 0xFF00) | (ac >> 16 & 255);
+                fill_outline_alpha(dc, inset(target_rc, sc(4)), 0x2600_0000 | ac_rgb, 0xCC00_0000 | ac_rgb, sc(2).max(1) as f32, sc(8));
+            }
+        }
+        RestoreDC(dc, saved);
+        if let Some(d) = active_drag {
+            if let PinDragSrc::Top(idx) = d.src {
+                if let Some(item) = pin_items.get(idx) {
+                    let mut cur = POINT { x: d.cur.0, y: d.cur.1 };
+                    if GetCursorPos(&mut cur) == 0 || ScreenToClient(FH.get(), &mut cur) == 0 {
+                        cur = POINT { x: d.cur.0, y: d.cur.1 };
+                    }
+                    let (gw, gh) = (sc(86), sc(PIN_H));
+                    let ghost = RECT { left: cur.x - gw / 2, top: cur.y - gh / 2, right: cur.x + gw / 2, bottom: cur.y + gh / 2 };
+                    fill_alpha(dc, RECT { left: ghost.left - sc(2), top: ghost.top + sc(4), right: ghost.right + sc(2), bottom: ghost.bottom + sc(8) }, 0x5500_0000, sc(12));
+                    surface(dc, ghost, mix(card, pal().accent, 0.14), sc(10));
+                    draw_pin_tile(dc, ghost, item, &apps, card, f_small, f_txt, px);
+                }
+            }
+        }
+        return;
+    }
+    if !top_drag {
+        clear_drag_bg();
+    }
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);
     let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, hot(a), rc, from, to, rad);
@@ -632,7 +715,6 @@ pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT
     SelectObject(dc, f_glyph);
     text(dc, "\u{E721}", r(28, 20, 56, 56), pal().dim, DT_CENTER);
     SelectObject(dc, f_txt);
-    let q = QUERY.with_borrow(|q| q.clone());
     if q.is_empty() {
         text(dc, t!("Введите для поиска", "Type to search apps", ja: "アプリを検索", pt: "Digite para pesquisar apps", zh: "输入以搜索应用", es: "Escribe para buscar aplicaciones", de: "Zum Suchen nach Apps tippen", fr: "Saisissez du texte pour rechercher des applications", tr: "Uygulama aramak için yaz", tw: "輸入以搜尋應用程式"), r(64, 20, w - 64, 56), pal().dim, DT_LEFT);
     } else {
@@ -665,11 +747,8 @@ pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT
         text(dc, "›", RECT { left: sr.right - sc(36), right: sr.right - sc(12), ..sr }, pal().dim, DT_CENTER);
     }
 
-    let px = icon_px();
-    let active_drag = PIN_DRAG.get().filter(|d| d.active);
     let drag_on = active_drag.is_some();
     let layout = start_layout(w);
-    let sy = SCROLL_Y.get();
     let vp_top = list_y();
     let vp_bot = start_vp_bottom();
     let hov = subtle_hover();
@@ -714,7 +793,7 @@ pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT
                 SelectObject(dc, f_txt);
             }
             StartNode::PinTile { idx, left, top, right, bottom } => {
-                if active_drag.is_some_and(|d| d.src == PinDragSrc::Top(*idx)) {
+                if top_drag || active_drag.is_some_and(|d| d.src == PinDragSrc::Top(*idx)) {
                     continue;
                 }
                 let Some(item) = pin_items.get(*idx) else { continue };
@@ -827,6 +906,40 @@ pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT
         _ => std::env::var("USERNAME").unwrap_or_default(),
     } };
     text(dc, &hint, r(24, h - 52, w - 200, h - 12), pal().dim, DT_LEFT);
+
+    // Snapshot static Start backdrop on frame 1 of top-level drag, then draw Pinned tiles on top.
+    if top_drag {
+        clear_drag_bg();
+        let bg_dc = CreateCompatibleDC(dc);
+        let bg_bmp = CreateCompatibleBitmap(dc, pw, ph);
+        let bg_old = SelectObject(bg_dc, bg_bmp);
+        BitBlt(bg_dc, 0, 0, pw, ph, dc, 0, 0, SRCCOPY);
+        DRAG_BG.set((bg_dc, bg_bmp, bg_old, pw, ph, sy, pin_items.len()));
+        let saved = SaveDC(dc);
+        IntersectClipRect(dc, 0, sc(vp_top), sc(w), sc(vp_bot));
+        let cw = (w - 24) / GRID_COLS as i32;
+        for (idx, item) in pin_items.iter().enumerate() {
+            if active_drag.is_some_and(|d| d.src == PinDragSrc::Top(idx)) {
+                continue;
+            }
+            let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
+            let (gx, gy) = tile_glide_offset(&pin_item_glide_key(item), now);
+            let rc = start_node_rect(12 + c * cw, START_HEADER_H + row * PIN_H, 12 + (c + 1) * cw, START_HEADER_H + (row + 1) * PIN_H, sy);
+            let rc = RECT { left: rc.left + gx, top: rc.top + gy, right: rc.right + gx, bottom: rc.bottom + gy };
+            if rc.bottom <= sc(vp_top) || rc.top >= sc(vp_bot) {
+                continue;
+            }
+            draw_pin_tile(dc, rc, item, &apps, card, f_small, f_txt, px);
+        }
+        if let Some((target, crate::start_pins::DropAction::StackOn(_), target_rc)) = drop_preview {
+            if active_drag.is_some_and(|d| d.src != PinDragSrc::Top(target)) {
+                let ac = pal().accent;
+                let ac_rgb = (ac & 255) << 16 | (ac & 0xFF00) | (ac >> 16 & 255);
+                fill_outline_alpha(dc, inset(target_rc, sc(4)), 0x2600_0000 | ac_rgb, 0xCC00_0000 | ac_rgb, sc(2).max(1) as f32, sc(8));
+            }
+        }
+        RestoreDC(dc, saved);
+    }
 
     // Open Pinned Group overlay card + 140ms ease() expand animation
     if q.is_empty() {

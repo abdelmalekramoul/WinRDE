@@ -899,6 +899,7 @@ pub fn close() {
         kill_ghost();
         GHOST.set((h, now_ms(), FIN.get()));
         vsync_set(null_mut(), false);
+        draw::clear_paint_cache();
         KillTimer(h, 1);
         SetTimer(h, 3, 15, None);
     }
