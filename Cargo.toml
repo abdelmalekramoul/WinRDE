@@ -75,6 +75,9 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+[profile.release.package.wiztree]
+opt-level = 3 # parse and aggregate the file records while the readers are active
+
 [profile.release.package.rs-du]
 opt-level = 3 # MFT parsing: speed over size, as before the workspace
 

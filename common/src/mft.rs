@@ -8,9 +8,16 @@ pub const ROOT: u32 = 5;
 
 pub struct Rec { pub parent: u32, pub name: String, pub dir: bool, pub alloc: u64, pub logical: u64 }
 
+#[inline]
 pub fn rd(b: &[u8], o: usize, n: usize) -> Option<u64> {
     let s = b.get(o..o.checked_add(n)?)?;
-    Some(s.iter().rev().fold(0u64, |a, &x| (a << 8) | x as u64))
+    Some(match n {
+        1 => s[0] as u64,
+        2 => u16::from_le_bytes(s.try_into().ok()?) as u64,
+        4 => u32::from_le_bytes(s.try_into().ok()?) as u64,
+        8 => u64::from_le_bytes(s.try_into().ok()?),
+        _ => s.iter().rev().fold(0u64, |a, &x| (a << 8) | x as u64),
+    })
 }
 
 /// Checks the "FILE" magic and undoes the update-sequence fixups. None for garbage or torn records.
@@ -54,39 +61,74 @@ pub fn data_runs(b: &[u8]) -> Option<Vec<(u64, u64)>> {
     Some(runs)
 }
 
-/// Parses one raw MFT record into (base record ref, what it holds). Extension records (base != 0) carry attributes
+/// Borrow the UTF-16LE name until the input buffer is reused. Disk can append it
+/// straight to a shared string, while rs-du still consumes owned records.
+pub struct Record<'a> {
+    pub parent: u32,
+    pub dir: bool,
+    pub alloc: u64,
+    pub logical: u64,
+    name: &'a [u8],
+}
+
+impl Record<'_> {
+    pub fn append_name(&self, out: &mut String) {
+        let units = self.name.as_chunks::<2>().0.iter().copied().map(u16::from_le_bytes);
+        // ASCII takes one byte per character without a temporary UTF-16 allocation.
+        if units.clone().all(|u| u < 128) {
+            out.extend(units.map(|u| u as u8 as char));
+        } else {
+            out.extend(char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)));
+        }
+    }
+
+    fn owned(self) -> Rec {
+        let mut name = String::with_capacity(self.name.len() / 2);
+        self.append_name(&mut name);
+        Rec { parent: self.parent, dir: self.dir, alloc: self.alloc, logical: self.logical, name }
+    }
+}
+
+/// Parses one MFT record into (base record ref, what it holds). Extension records (base != 0) carry attributes
 /// that did not fit in their base record (often $FILE_NAME or more $DATA); `merge` joins them. None for unused/garbage.
-pub fn parse(b: &mut [u8]) -> Option<(u64, Rec)> {
-    fixup(b)?;
+/// NTFS returns records with the update-sequence fixups already applied via FSCTL_GET_NTFS_FILE_RECORD.
+pub fn parse_fixed(b: &[u8]) -> Option<(u64, Record<'_>)> {
+    if b.get(..4)? != b"FILE" { return None; }
     let flags = rd(b, 0x16, 2)?;
     let base = rd(b, 0x20, 8)? & MASK;
     if flags & 1 == 0 { return None; }
     let used = (rd(b, 0x18, 4)? as usize).min(b.len());
     let mut o = rd(b, 0x14, 2)? as usize;
-    let (mut name, mut parent, mut ns) = (None::<String>, 0u32, 2u64);
+    let (mut name, mut parent, mut ns) = (None::<&[u8]>, 0u32, 2u64);
     let (mut alloc, mut logical) = (0u64, 0u64);
     while o + 8 <= used {
         let ty = rd(b, o, 4)?;
         let len = rd(b, o + 4, 4)? as usize;
-        if ty == 0xFFFF_FFFF || len == 0 || o + len > used { break; }
+        if ty == 0xFFFF_FFFF || len == 0 || len > used - o { break; }
         let nonres = rd(b, o + 8, 1)? != 0;
         if ty == 0x30 && !nonres {
             let c = o + rd(b, o + 0x14, 2)? as usize;
             let n = rd(b, c + 0x41, 1)?;
             if name.is_none() || (ns == 2 && n != 2) { // prefer a non-DOS name
                 let nl = rd(b, c + 0x40, 1)? as usize;
-                let u16s: Vec<u16> = (0..nl).map(|i| rd(b, c + 0x42 + 2 * i, 2).unwrap_or(0) as u16).collect();
-                name = Some(String::from_utf16_lossy(&u16s));
+                let end = c + 0x42 + 2 * nl;
+                if end > o + len { return None; }
+                name = Some(b.get(c + 0x42..end)?);
                 parent = (rd(b, c, 8)? & MASK) as u32;
                 ns = n;
             }
         } else if ty == 0x80 {
-            if !nonres { logical += rd(b, o + 0x10, 4)?; }
-            else if rd(b, o + 0x10, 8)? == 0 { alloc += rd(b, o + 0x28, 8)?; logical += rd(b, o + 0x30, 8)?; }
+            if !nonres { logical = logical.checked_add(rd(b, o + 0x10, 4)?)?; }
+            else if rd(b, o + 0x10, 8)? == 0 { alloc = alloc.checked_add(rd(b, o + 0x28, 8)?)?; logical = logical.checked_add(rd(b, o + 0x30, 8)?)?; }
         }
         o += len;
     }
-    Some((base, Rec { parent, name: name.unwrap_or_default(), dir: flags & 2 != 0, alloc, logical }))
+    Some((base, Record { parent, name: name.unwrap_or_default(), dir: flags & 2 != 0, alloc, logical }))
+}
+
+pub fn parse(b: &mut [u8]) -> Option<(u64, Rec)> {
+    fixup(b)?;
+    parse_fixed(b).map(|(base, r)| (base, r.owned()))
 }
 
 pub fn merge(recs: &mut HashMap<u32, Rec>, id: u32, r: Rec) {
@@ -183,4 +225,17 @@ pub fn totals(recs: &HashMap<u32, Rec>, logical: bool) -> HashMap<u32, u64> {
         }
     }
     tot
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn append_preserves_unicode_and_replaces_unpaired_surrogates() {
+        let mut text = String::from("abc");
+        let r = Record { parent: ROOT, dir: false, alloc: 0, logical: 0, name: &[0x34, 0x6c, 0x3d, 0xd8, 0, 0xde, 0, 0xdc] };
+        r.append_name(&mut text);
+        assert_eq!(text, "abc水😀\u{fffd}");
+    }
 }

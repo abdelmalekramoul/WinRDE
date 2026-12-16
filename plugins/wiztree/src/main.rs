@@ -1,11 +1,16 @@
 #![windows_subsystem = "windows"]
-// wiztree [X:]  Disk usage treemap on the NTFS MFT (the same reader as rs-du, from winrust-common).
+// wiztree [X:]  NTFS usage treemap. Disk queries cached records and shares the parser with rs-du.
 // Click a folder: go in. Right click / Backspace: up. Click a file: show it in Explorer. Tab: next drive. F5: rescan. Esc: quit.
-// Needs admin (raw volume); starts itself elevated (UAC) when it is not.
-// shortcuts: one level of the tree at a time, the 300 biggest items; a folder's own index size is not counted (see common/src/mft.rs).
+// Needs admin for volume queries. Starts itself elevated (UAC) when necessary.
+// Show the 300 biggest items at each level. The first map may be a partial preview.
 use winrust_common::{t, tf};
-use winrust_common::mft::*;
-use std::{cell::RefCell, collections::HashMap, ptr::{null, null_mut}};
+mod records;
+mod scanner;
+mod tree;
+use scanner::{Reply, Scanner};
+use tree::Tree;
+use winrust_common::mft::{human, ROOT};
+use std::{cell::RefCell, ptr::{null, null_mut}};
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::Dwm::*,
@@ -15,7 +20,7 @@ use windows_sys::Win32::{
     UI::{HiDpi::GetDpiForSystem, Input::KeyboardAndMouse::*, Shell::{IsUserAnAdmin, ShellExecuteW}, WindowsAndMessaging::*},
 };
 
-const WM_DONE: u32 = WM_APP + 1; // lparam = Box<Result<Tree, String>>
+const WM_DONE: u32 = WM_APP + 1; // the scanner owns the reply
 const DRIVE_FIXED: u32 = 3;
 const MAX_CELLS: usize = 300;
 
@@ -23,32 +28,16 @@ const fn rgb(r: u8, g: u8, b: u8) -> u32 {
     r as u32 | (g as u32) << 8 | (b as u32) << 16
 }
 
-struct Tree {
-    recs: HashMap<u32, Rec>,
-    tot: HashMap<u32, u64>,
-    kids: HashMap<u32, Vec<u32>>,
-}
-
-fn build(recs: HashMap<u32, Rec>) -> Tree {
-    let tot = totals(&recs, false);
-    let mut kids: HashMap<u32, Vec<u32>> = HashMap::new();
-    for (&id, r) in &recs {
-        if id != ROOT && tot.contains_key(&id) {
-            kids.entry(r.parent).or_default().push(id);
-        }
-    }
-    for v in kids.values_mut() {
-        v.sort_by_key(|id| std::cmp::Reverse(tot[id]));
-    }
-    Tree { recs, tot, kids }
-}
-
 #[derive(Default)]
 struct App {
     tree: Option<Tree>,
+    scanner: Option<Scanner>,
+    items: Option<(u32, Vec<(u32, u64)>)>,
     drive: char,
     cur: u32,
     status: String,
+    preview: Option<&'static str>,
+    loading: Option<(std::time::Instant, &'static winrust_common::style::Pal)>,
     cells: Vec<(RECT, u32)>,
     hot: Option<usize>,
     dpi: i32,
@@ -86,9 +75,9 @@ fn squarify(items: &[(u32, u64)], (mut x, mut y, mut w, mut h): (f64, f64, f64, 
         if w >= h {
             // a column on the left
             let (cw, mut yy) = (s / h, y);
-            for k in i..j {
+            for (k, &(id, _)) in items.iter().enumerate().take(j).skip(i) {
                 let ch = area(k) / cw;
-                out.push((items[k].0, [x, yy, x + cw, yy + ch]));
+                out.push((id, [x, yy, x + cw, yy + ch]));
                 yy += ch;
             }
             x += cw;
@@ -96,9 +85,9 @@ fn squarify(items: &[(u32, u64)], (mut x, mut y, mut w, mut h): (f64, f64, f64, 
         } else {
             // a row on top
             let (rh, mut xx) = (s / w, x);
-            for k in i..j {
+            for (k, &(id, _)) in items.iter().enumerate().take(j).skip(i) {
                 let cw = area(k) / rh;
-                out.push((items[k].0, [xx, y, xx + cw, y + rh]));
+                out.push((id, [xx, y, xx + cw, y + rh]));
                 xx += cw;
             }
             y += rh;
@@ -127,15 +116,30 @@ fn fixed_drives() -> Vec<char> {
 }
 
 fn rescan(hwnd: HWND, drive: char) {
+    // Keep a burst of F5 presses from restarting the same scan over and over.
+    if APP.with_borrow(|a| a.drive == drive && a.loading.is_some()) {
+        return;
+    }
     APP.with_borrow_mut(|a| {
-        (a.tree, a.drive, a.cur, a.hot, a.cells) = (None, drive, ROOT, None, vec![]);
+        let same = a.drive == drive;
+        if !same {
+            (a.tree, a.drive, a.cur, a.preview) = (None, drive, ROOT, None);
+            a.items = None;
+            a.hot = None;
+            a.cells.clear();
+        }
+        let palette = a.loading.map_or_else(winrust_common::style::pal, |s| s.1);
+        a.loading = Some((std::time::Instant::now(), palette));
         a.status = tf!("Чтение MFT диска {drive}: ...", "Reading the MFT of {drive}: ...", ja: "ドライブ {drive}: の MFT を読み込んでいます...", pt: "Lendo a MFT de {drive}: ...", zh: "正在读取 {drive}: 的 MFT…", es: "Leyendo la MFT de {drive}: ...", de: "MFT von {drive} wird gelesen: ...", fr: "Lecture de la MFT de {drive}…", tr: "{drive} sürücüsünün MFT'si okunuyor: ...", tw: "正在讀取 {drive}: 的 MFT…");
     });
-    unsafe { InvalidateRect(hwnd, null(), 0) };
-    let h = hwnd as isize;
-    std::thread::spawn(move || {
-        let r: Result<Tree, String> = scan(drive).map(build);
-        unsafe { PostMessageW(h as HWND, WM_DONE, 0, Box::into_raw(Box::new(r)) as isize) };
+    let caption = APP.with_borrow(|a| wide(&format!("WinRust Disk — {}", a.status)));
+    unsafe {
+        SetWindowTextW(hwnd, caption.as_ptr());
+        SetTimer(hwnd, 1, 250, None);
+        InvalidateRect(hwnd, null(), 0);
+    }
+    APP.with_borrow_mut(|a| {
+        a.scanner.get_or_insert_with(|| Scanner::new(hwnd)).request(drive, a.tree.is_none());
     });
 }
 
@@ -152,6 +156,24 @@ unsafe fn paint(hwnd: HWND) {
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         let (w, h) = (rc.right, rc.bottom);
+        // Before the first map there is only a status line to paint. Avoid
+        // allocating and copying a full-window bitmap for that single line.
+        if APP.with_borrow(|a| {
+            let Some((_, pal)) = a.loading else { return false };
+            if a.tree.is_some() { return false; }
+            let brush = CreateSolidBrush(pal.bg);
+            FillRect(dc, &rc, brush);
+            DeleteObject(brush as _);
+            let old = SelectObject(dc, a.font as _);
+            SetBkMode(dc, TRANSPARENT as _);
+            SetTextColor(dc, pal.dim);
+            DrawTextW(dc, wide(&a.status).as_ptr(), -1, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            SelectObject(dc, old);
+            true
+        }) {
+            EndPaint(hwnd, &ps);
+            return;
+        }
         let mem = CreateCompatibleDC(dc);
         let bmp = CreateCompatibleBitmap(dc, w, h);
         let old = SelectObject(mem, bmp);
@@ -163,7 +185,8 @@ unsafe fn paint(hwnd: HWND) {
                 FillRect(mem, r, b);
                 DeleteObject(b as _);
             };
-            let pal = winrust_common::style::pal();
+            // pal() periodically re-reads files on the volume being scanned.
+            let pal = a.loading.map_or_else(winrust_common::style::pal, |s| s.1);
             fill(&rc, pal.bg);
             SelectObject(mem, a.font as _);
             SetBkMode(mem, TRANSPARENT as _);
@@ -177,16 +200,19 @@ unsafe fn paint(hwnd: HWND) {
             let mut head = format!("{}:", a.drive);
             let mut foot = a.status.clone();
             if let Some(t) = &a.tree {
-                head = path_of(&t.recs, a.cur, a.drive).0;
-                let items: Vec<(u32, u64)> = t.kids.get(&a.cur).map_or(vec![], |v| v.iter().take(MAX_CELLS).map(|&id| (id, t.tot[&id])).collect());
+                head = t.path(a.cur, a.drive);
+                if a.items.as_ref().is_none_or(|(id, _)| *id != a.cur) {
+                    a.items = Some((a.cur, t.items(a.cur)));
+                }
+                let items = &a.items.as_ref().unwrap().1;
                 let pad = 8.0 * k;
-                for (id, r) in squarify(&items, (pad, top as f64, w as f64 - 2.0 * pad, (h - top - bot) as f64 - pad)) {
+                for (id, r) in squarify(items, (pad, top as f64, w as f64 - 2.0 * pad, (h - top - bot) as f64 - pad)) {
                     a.cells.push((RECT { left: r[0] as i32, top: r[1] as i32, right: r[2] as i32, bottom: r[3] as i32 }, id));
                 }
                 for (n, (c, id)) in a.cells.iter().enumerate() {
-                    let rec = &t.recs[id];
+                    let name = t.name(*id);
                     let inner = RECT { left: c.left + 1, top: c.top + 1, right: c.right - 1, bottom: c.bottom - 1 };
-                    fill(&inner, color(&rec.name, rec.dir));
+                    fill(&inner, color(name, t.is_dir(*id)));
                     if a.hot == Some(n) {
                         let b = CreateSolidBrush(rgb(255, 255, 255));
                         FrameRect(mem, &inner, b);
@@ -194,13 +220,18 @@ unsafe fn paint(hwnd: HWND) {
                     }
                     if inner.right - inner.left > (70.0 * k) as i32 && inner.bottom - inner.top > (34.0 * k) as i32 {
                         let r = RECT { left: inner.left + 6, top: inner.top + 4, right: inner.right - 4, bottom: inner.bottom - 2 };
-                        text(&format!("{}\n{}", rec.name, human(t.tot[id])), r, rgb(255, 255, 255), DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
+                        text(&format!("{}\n{}", name, human(t.size(*id))), r, rgb(255, 255, 255), DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
                     }
                 }
-                let size = if a.cur == ROOT { t.tot.values().max().copied().unwrap_or(0) } else { t.tot.get(&a.cur).copied().unwrap_or(0) };
+                let size = t.size(a.cur);
                 head = format!("{head}    {}", human(size));
+                if let Some(label) = a.preview {
+                    head.push_str("    ·    ");
+                    head.push_str(label);
+                }
                 foot = match a.hot.and_then(|n| a.cells.get(n)) {
-                    Some((_, id)) => format!("{}    {}", path_of(&t.recs, *id, a.drive).0, human(t.tot[id])),
+                    Some((_, id)) => format!("{}    {}", t.path(*id, a.drive), human(t.size(*id))),
+                    None if !a.status.is_empty() => a.status.clone(),
                     None => t!("Щелчок: открыть папку / показать файл    Ctrl+щелчок: открыть в проводнике    ПКМ, Backspace: вверх    Tab: диск    F5: обновить", "Click: open folder / show file    Ctrl+click: reveal in Explorer    Right click, Backspace: up    Tab: drive    F5: rescan", ja: "クリック: フォルダーを開く / ファイルを表示    Ctrl+クリック: エクスプローラーで開く    右クリック、Backspace: 上へ    Tab: ドライブ    F5: 再スキャン", pt: "Clique: abrir pasta / mostrar arquivo    Ctrl+clique: abrir no Explorer    Botão direito, Backspace: subir    Tab: unidade    F5: examinar", zh: "单击：打开文件夹 / 定位文件    Ctrl+单击：在资源管理器中定位    右键、Backspace：上一层    Tab：磁盘    F5：重新扫描", es: "Clic: abrir carpeta / mostrar archivo    Ctrl+clic: mostrar en el Explorador    Clic derecho, Retroceso: subir    Tab: unidad    F5: volver a analizar", fr: "Clic : ouvrir le dossier / afficher le fichier    Ctrl+clic : afficher dans l’Explorateur    Clic droit, Retour arrière : remonter    Tab : lecteur    F5 : réanalyser").into(),
                 };
             }
@@ -218,7 +249,7 @@ unsafe fn paint(hwnd: HWND) {
 fn up(hwnd: HWND) {
     APP.with_borrow_mut(|a| {
         if let (Some(t), true) = (&a.tree, a.cur != ROOT) {
-            a.cur = t.recs.get(&a.cur).map_or(ROOT, |r| r.parent);
+            a.cur = t.parent(a.cur);
             a.hot = None;
         }
     });
@@ -229,12 +260,20 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     unsafe {
         if msg == winrust_common::style::msg() {
             winrust_common::style::reload(); // the style changed in the bar's menu
+            APP.with_borrow_mut(|a| {
+                if let Some((_, pal)) = &mut a.loading {
+                    *pal = winrust_common::style::pal();
+                }
+            });
             title_bar(hwnd);
             InvalidateRect(hwnd, null(), 0);
             return 0;
         }
         match msg {
             WM_CREATE => {
+                title_bar(hwnd);
+                // Start the worker while Windows finishes creating and showing the window.
+                rescan(hwnd, APP.with_borrow(|a| a.drive));
                 let dpi = GetDpiForSystem() as i32;
                 let f = CreateFontW(-(15 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
                 APP.with_borrow_mut(|a| (a.dpi, a.font) = (dpi, f as isize));
@@ -245,15 +284,59 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 0
             }
             WM_ERASEBKGND => 1,
-            WM_DONE => {
-                match *Box::from_raw(lp as *mut Result<Tree, String>) {
-                    Ok(t) => APP.with_borrow_mut(|a| {
-                        a.status = String::new();
-                        a.tree = Some(t);
-                    }),
-                    Err(e) => APP.with_borrow_mut(|a| a.status = e),
+            WM_TIMER if wp == 1 => {
+                // Show elapsed time even while Windows is still opening the volume.
+                // Updating only the caption leaves the treemap and hover state alone.
+                let caption = APP.with_borrow(|a| {
+                    let elapsed = a.loading?.0.elapsed().as_secs_f32();
+                    let percent = a.scanner.as_ref()?.percent();
+                    let mut text = format!("WinRust Disk — {}  {elapsed:.1} s", a.status);
+                    if percent != 0 {
+                        text.push_str(&format!("  ·  {percent}%"));
+                    }
+                    Some(wide(&text))
+                });
+                if let Some(text) = caption {
+                    SetWindowTextW(hwnd, text.as_ptr());
                 }
+                0
+            }
+            WM_DONE => {
+                let Some(result) = APP.with_borrow(|a| a.scanner.as_ref()?.take()) else { return 0 };
+                let preview = matches!(result, Reply::Preview(_));
+                APP.with_borrow_mut(|a| {
+                    match result {
+                        Reply::Preview(tree) => {
+                            a.preview = Some(t!("Предпросмотр: неполные размеры файлов", "Preview: partial totals", ja: "プレビュー: ファイルサイズの一部", pt: "Prévia: tamanhos parciais", zh: "预览：部分文件大小", es: "Vista previa: tamaños parciales", de: "Vorschau: vorläufige Dateigrößen", fr: "Aperçu des tailles partielles", tr: "Önizleme: kısmi dosya boyutları", tw: "預覽：部分檔案大小"));
+                            a.tree = Some(tree);
+                        }
+                        Reply::Complete(result) => {
+                            a.loading = None;
+                            a.preview = None;
+                            match result {
+                                Ok(tree) => {
+                                    a.cur = a.tree.as_ref().map_or(ROOT, |old| tree.restore(old, a.cur));
+                                    a.tree = Some(tree);
+                                    a.status.clear();
+                                }
+                                Err(e) => {
+                                    a.tree = None;
+                                    a.cur = ROOT;
+                                    a.status = e;
+                                }
+                            }
+                        }
+                    }
+                    a.items = None;
+                    a.cells.clear();
+                    a.hot = None;
+                });
                 InvalidateRect(hwnd, null(), 0);
+                if !preview {
+                    KillTimer(hwnd, 1);
+                    UpdateWindow(hwnd);
+                    SetWindowTextW(hwnd, wide("WinRust Disk").as_ptr());
+                }
                 0
             }
             WM_MOUSEMOVE => {
@@ -272,8 +355,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 let act = APP.with_borrow_mut(|a| {
                     let id = a.hot.and_then(|n| a.cells.get(n))?.1;
                     let t = a.tree.as_ref()?;
-                    let path = path_of(&t.recs, id, a.drive).0;
-                    if t.recs[&id].dir && !ctrl {
+                    let path = t.path(id, a.drive);
+                    if t.is_dir(id) && !ctrl {
                         // Click: open folder
                         (a.cur, a.hot) = (id, None);
                         None
@@ -310,6 +393,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 0
             }
             WM_DESTROY => {
+                KillTimer(hwnd, 1);
+                APP.with_borrow_mut(|a| {
+                    a.tree = None;
+                    DeleteObject(a.font as _);
+                });
                 PostQuitMessage(0);
                 0
             }
@@ -374,7 +462,7 @@ fn main() {
         let has = |f: &str| args.iter().any(|a| a == f);
         let drive = args.iter().find(|a| a.len() == 2 && a.ends_with(':')).and_then(|a| a.chars().next()).filter(char::is_ascii_alphabetic).map_or('C', |c| c.to_ascii_uppercase());
         if IsUserAnAdmin() == 0 {
-            // raw volume access needs admin. Asked for once at most: on a PC that elevates without a prompt, a copy that
+            // Volume queries need admin. Asked for once at most: on a PC that elevates without a prompt, a copy that
             // could not be raised started the next one forever (the cursor spun, nothing opened)
             let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
             let mode = format!("{drive}:");
@@ -394,18 +482,23 @@ fn main() {
             return;
         }
         SetProcessDPIAware();
+        APP.with_borrow_mut(|a| a.drive = drive);
         let (inst, class) = (GetModuleHandleW(null()), wide("WinRustDisk"));
         let wc = WNDCLASSW { style: 0, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: LoadIconW(inst, 1 as _), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
         let p = winrust_common::place::centered(1280, 800);
         let hwnd = CreateWindowExW(0, class.as_ptr(), wide("WinRust Disk").as_ptr(), WS_OVERLAPPEDWINDOW | WS_VISIBLE, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
-        title_bar(hwnd);
-        rescan(hwnd, drive);
+        if hwnd.is_null() {
+            return;
+        }
+        UpdateWindow(hwnd);
         let mut m: MSG = std::mem::zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
+        // Destroy the window before waiting for any outstanding volume I/O.
+        drop(APP.with_borrow_mut(|a| a.scanner.take()));
     }
 }
 
