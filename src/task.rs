@@ -44,7 +44,9 @@ impl Task<'_> {
         };
         let principal = match &user {
             Some(u) => format!("<UserId>{u}</UserId><LogonType>InteractiveToken</LogonType>"),
-            None => "<UserId>S-1-5-18</UserId><LogonType>ServiceAccount</LogonType>".into(),
+            // no <LogonType>: the schema has no "ServiceAccount" (Task Scheduler refused the whole task with 0x80041318,
+            // so the auto-updater was never registered); SYSTEM as the user is the service account already
+            None => "<UserId>S-1-5-18</UserId>".into(),
         };
         let level = if self.highest { "HighestAvailable" } else { "LeastPrivilege" };
         let (instances, limit, extra) = match self.when {
@@ -107,9 +109,31 @@ mod tests {
         assert!(x.contains("<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel>"));
         assert!(x.contains("<Priority>4</Priority>"));
         let u = Task { name: "u", exe: Path::new(r"C:\u.exe"), args: "", user: None, highest: true, when: When::BootAndDaily }.xml();
-        assert!(u.contains("<UserId>S-1-5-18</UserId><LogonType>ServiceAccount</LogonType><RunLevel>HighestAvailable</RunLevel>"));
+        assert!(u.contains("<UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel>"));
         assert!(u.contains("<RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>") && !u.contains("<Arguments>"));
         let d = Task { name: "d", exe: Path::new(r"C:\d.exe"), args: "", user: Some("S-1-5-21-1"), highest: true, when: When::OnDemand }.xml();
         assert!(d.contains("<Triggers></Triggers>") && d.contains("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>"));
+    }
+
+    /// Task Scheduler itself reads every kind of task we write (no admin needed: nothing is registered).
+    #[test]
+    fn task_scheduler_accepts_every_definition() {
+        let s: Option<ITaskService> = unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let v = VARIANT::default();
+            CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER).ok().filter(|s: &ITaskService| s.Connect(&v, &v, &v, &v).is_ok())
+        };
+        let Some(s) = s else {
+            eprintln!("no Task Scheduler service on this machine: the definitions were not checked");
+            return;
+        };
+        let exe = Path::new(r"C:\Program Files\WinRust\WinRust.exe");
+        for (user, when) in [(None, When::BootAndDaily), (Some("S-1-5-21-1"), When::Logon), (Some("S-1-5-21-1"), When::OnDemand), (None, When::Logon)] {
+            let xml = Task { name: "t", exe, args: "autoupdate", user, highest: true, when }.xml();
+            let def = unsafe { s.NewTask(0) }.unwrap();
+            if let Err(e) = unsafe { def.SetXmlText(&BSTR::from(xml.as_str())) } {
+                panic!("Task Scheduler refused {xml}: {e}");
+            }
+        }
     }
 }
