@@ -24,6 +24,32 @@ pub(crate) fn pick_pin(pins: &[PinKey], claimed: &mut Vec<(usize, String)>, id: 
     Some(free)
 }
 
+/// `...\msedge_proxy.exe` as `...\msedge.exe`: a browser's taskbar shortcut starts its launcher, which runs the browser
+/// itself from the same folder, so the window never carries the launcher's name. Other paths are left as they are.
+fn without_proxy(path: &str) -> String {
+    let (dir, file) = path.rsplit_once('\\').unwrap_or(("", path));
+    match file.strip_suffix("_proxy.exe") {
+        Some(stem) if !stem.is_empty() => format!("{dir}{}{stem}.exe", if dir.is_empty() { "" } else { "\\" }),
+        _ => path.to_string(),
+    }
+}
+
+/// Whether a window of `exe` belongs to a pin whose shortcut points at `target` (both lower-case full paths): the same
+/// program under another launcher name (Edge, Chrome and other Chromium browsers: `*_proxy.exe`) or under another
+/// spelling of its install folder (`Program Files` against `Program Files (x86)`, an 8.3 short name): the last four
+/// path parts agree, e.g. `microsoft\edge\application\msedge.exe`.
+pub(crate) fn same_program(target: &str, exe: &str) -> bool {
+    if target.is_empty() || exe.is_empty() {
+        return false;
+    }
+    let t = without_proxy(target);
+    if t == exe {
+        return true;
+    }
+    let (a, b): (Vec<&str>, Vec<&str>) = (t.split('\\').collect(), exe.split('\\').collect());
+    a.len() >= 4 && b.len() >= 4 && a[a.len() - 4..] == b[b.len() - 4..]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,5 +105,28 @@ mod tests {
         let pins = [(0, "other")];
         let mut claimed = Vec::new();
         assert_eq!(pick_pin(&pins, &mut claimed, "mine"), None);
+    }
+
+    #[test]
+    fn a_browsers_launcher_pin_takes_the_browsers_window() {
+        let edge = r"c:\program files (x86)\microsoft\edge\application\msedge.exe";
+        assert!(same_program(r"c:\program files (x86)\microsoft\edge\application\msedge_proxy.exe", edge));
+        assert!(same_program(r"c:\program files\google\chrome\application\chrome_proxy.exe", r"c:\program files\google\chrome\application\chrome.exe"));
+    }
+
+    #[test]
+    fn the_same_install_under_another_folder_spelling_is_one_program() {
+        assert!(same_program(r"c:\program files\microsoft\edge\application\msedge.exe", r"c:\program files (x86)\microsoft\edge\application\msedge.exe"));
+        assert!(same_program(r"c:\progra~2\microsoft\edge\application\msedge_proxy.exe", r"c:\program files (x86)\microsoft\edge\application\msedge.exe"));
+    }
+
+    #[test]
+    fn different_programs_never_match() {
+        let edge = r"c:\program files (x86)\microsoft\edge\application\msedge.exe";
+        assert!(!same_program(r"c:\program files\google\chrome\application\chrome_proxy.exe", edge));
+        assert!(!same_program(r"c:\windows\notepad.exe", r"c:\windows\system32\notepad.exe")); // too short a tail to be sure
+        assert!(!same_program("", edge));
+        assert!(!same_program(edge, ""));
+        assert!(!same_program(r"c:\a\b\c\_proxy.exe", r"c:\a\b\c\x.exe"));
     }
 }
