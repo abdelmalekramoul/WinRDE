@@ -55,7 +55,18 @@ pub fn can_hibernate() -> bool {
 
 /// Sleep (S3 / modern standby), never hibernate. SetSuspendState needs the shutdown privilege switched on in our token.
 /// Not `rundll32 powrprof.dll,SetSuspendState`: rundll32 passes garbage arguments and the PC hibernates instead.
+/// On a Modern Standby (S0 low power idle) PC SetSuspendState() itself hibernates when hibernation is on (Windows 8+
+/// behaviour), so there the display is turned off instead: the system then enters Modern Standby, as Windows' Sleep does.
 pub fn sleep_now() {
+    use windows_sys::Win32::{
+        System::Power::{GetPwrCapabilities, SYSTEM_POWER_CAPABILITIES},
+        UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, SC_MONITORPOWER, WM_SYSCOMMAND},
+    };
+    let mut caps: SYSTEM_POWER_CAPABILITIES = unsafe { std::mem::zeroed() };
+    if unsafe { GetPwrCapabilities(&mut caps) } && caps.AoAc {
+        unsafe { PostMessageW(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER as usize, 2) };
+        return;
+    }
     unsafe {
         let mut tok = null_mut();
         if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut tok) != 0 {
