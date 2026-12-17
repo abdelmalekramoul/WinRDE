@@ -100,8 +100,12 @@ unsafe fn run() {
 
 unsafe fn paint(hw: HWND) {
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
-    let hdc = BeginPaint(hw, &mut ps);
+    let wdc = BeginPaint(hw, &mut ps);
     let p = ps.rcPaint;
+    // off screen first: the selection flashed dark before it was drawn bright again (#224)
+    let (hdc, back) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, (p.right - p.left).max(1), (p.bottom - p.top).max(1)));
+    let old_back = SelectObject(hdc, back);
+    SetWindowOrgEx(hdc, p.left, p.top, null_mut());
     let mem = CreateCompatibleDC(hdc);
     let (dim, orig) = ST.with_borrow(|s| s.as_ref().map(|s| (s.dim, s.orig))).unwrap_or((null_mut(), null_mut()));
     let old = SelectObject(mem, dim);
@@ -117,6 +121,10 @@ unsafe fn paint(hw: HWND) {
     }
     SelectObject(mem, old);
     DeleteDC(mem);
+    BitBlt(wdc, p.left, p.top, p.right - p.left, p.bottom - p.top, hdc, p.left, p.top, SRCCOPY);
+    SelectObject(hdc, old_back);
+    DeleteObject(back);
+    DeleteDC(hdc);
     EndPaint(hw, &ps);
 }
 

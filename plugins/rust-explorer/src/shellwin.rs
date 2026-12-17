@@ -28,6 +28,18 @@ fn url(dir: &str) -> String { format!("file:///{}", cur(dir).replace('\\', "/"))
 fn cur(dir: &str) -> String { if dir.is_empty() { DIR.lock().unwrap().clone() } else { dir.to_string() } }
 fn wide(s: &std::ffi::OsStr) -> Vec<u16> { s.encode_wide().chain([0]).collect() }
 
+pub(crate) fn norm_dir_key(s: &str) -> String {
+    let low = s.replace('/', "\\").to_ascii_lowercase();
+    let trimmed = low.trim_end_matches('\\');
+    if trimmed.len() == 2 && trimmed.as_bytes()[1] == b':' {
+        format!("{trimmed}\\")
+    } else if trimmed.is_empty() && !low.is_empty() {
+        "\\".into()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 fn pidl_variant(dir: &Path, desktop_pidl: bool) -> Option<VARIANT> {
     unsafe {
         let mut pidl = std::ptr::null_mut();
@@ -103,13 +115,47 @@ pub fn revoke() {
     for r in REG.take() { unsafe { let _ = r.sw.Revoke(r.cookie); } }
 }
 
-#[implement(IWebBrowser2)]
+#[implement(IWebBrowser2, IServiceProvider)]
 struct Browser { hwnd: isize, dir: String, resident: bool }
+impl IServiceProvider_Impl for Browser_Impl {
+    fn QueryService(&self, _svc: *const GUID, riid: *const GUID, out: *mut *mut c_void) -> Result<()> {
+        if unsafe { *riid == IShellBrowser::IID } {
+            let sb: IShellBrowser = ShellBrowser { hwnd: self.hwnd, dir: self.dir.clone(), resident: self.resident }.into();
+            return unsafe { sb.query(&*riid, out).ok() };
+        }
+        let v: IShellView = View { hwnd: self.hwnd, dir: self.dir.clone(), resident: self.resident }.into();
+        unsafe { v.query(&*riid, out).ok() }
+    }
+}
 impl IDispatch_Impl for Browser_Impl {
     fn GetTypeInfoCount(&self) -> Result<u32> { Ok(0) }
     fn GetTypeInfo(&self, _: u32, _: u32) -> Result<ITypeInfo> { nope() }
     fn GetIDsOfNames(&self, _: *const GUID, _: *const PCWSTR, _: u32, _: u32, _: *mut i32) -> Result<()> { nope() }
     fn Invoke(&self, _: i32, _: *const GUID, _: u32, _: DISPATCH_FLAGS, _: *const DISPPARAMS, _: *mut VARIANT, _: *mut EXCEPINFO, _: *mut u32) -> Result<()> { nope() }
+}
+
+#[implement(IShellBrowser)]
+struct ShellBrowser { hwnd: isize, dir: String, resident: bool }
+impl IOleWindow_Impl for ShellBrowser_Impl {
+    fn GetWindow(&self) -> Result<HWND> { Ok(HWND(self.hwnd as *mut c_void)) }
+    fn ContextSensitiveHelp(&self, _: BOOL) -> Result<()> { Ok(()) }
+}
+impl IShellBrowser_Impl for ShellBrowser_Impl {
+    fn InsertMenusSB(&self, _: HMENU, _: *mut OLEMENUGROUPWIDTHS) -> Result<()> { nope() }
+    fn SetMenuSB(&self, _: HMENU, _: isize, _: HWND) -> Result<()> { Ok(()) }
+    fn RemoveMenusSB(&self, _: HMENU) -> Result<()> { Ok(()) }
+    fn SetStatusTextSB(&self, _: &PCWSTR) -> Result<()> { Ok(()) }
+    fn EnableModelessSB(&self, _: BOOL) -> Result<()> { Ok(()) }
+    fn TranslateAcceleratorSB(&self, _: *const MSG, _: u16) -> Result<()> { nope() }
+    fn BrowseObject(&self, _: *const ITEMIDLIST, _: u32) -> Result<()> { nope() }
+    fn GetViewStateStream(&self, _: u32) -> Result<IStream> { nope() }
+    fn GetControlWindow(&self, _: u32) -> Result<HWND> { nope() }
+    fn SendControlMsg(&self, _: u32, _: u32, _: WPARAM, _: LPARAM, _: *mut LRESULT) -> Result<()> { nope() }
+    fn QueryActiveShellView(&self) -> Result<IShellView> {
+        Ok(View { hwnd: self.hwnd, dir: self.dir.clone(), resident: self.resident }.into())
+    }
+    fn OnViewWindowActive(&self, _: Ref<'_, IShellView>) -> Result<()> { Ok(()) }
+    fn SetToolbarItems(&self, _: *const TBBUTTON, _: u32, _: u32) -> Result<()> { Ok(()) }
 }
 
 /// What `Document` returns: only the folder-view service is answered.
@@ -146,7 +192,6 @@ impl IShellView_Impl for View_Impl {
     fn AddPropertySheetPages(&self, _: u32, _: LPFNSVADDPROPSHEETPAGE, _: LPARAM) -> Result<()> { nope() }
     fn SaveViewState(&self) -> Result<()> { Ok(()) }
     fn SelectItem(&self, pidl: *const ITEMIDLIST, _flags: u32) -> Result<()> {
-       
         let path = item_path(pidl, &cur(&self.dir)).ok_or(E_FAIL)?;
         if self.resident {
             let exe = std::env::current_exe().map_err(|_| E_FAIL)?;
@@ -167,6 +212,12 @@ fn item_path(pidl: *const ITEMIDLIST, dir: &str) -> Option<PathBuf> {
         CoTaskMemFree(Some(s.0 as *const c_void));
         r.map(PathBuf::from)
     };
+    let dir_key = norm_dir_key(dir);
+    if let Some(abs) = name(pidl)
+        && abs.parent().is_some_and(|d| norm_dir_key(&d.to_string_lossy()) == dir_key)
+    {
+        return Some(abs);
+    }
     let w = wide(std::ffi::OsStr::new(dir));
     let joined = unsafe {
         let mut base = std::ptr::null_mut();
@@ -178,7 +229,9 @@ fn item_path(pidl: *const ITEMIDLIST, dir: &str) -> Option<PathBuf> {
             p
         })
     };
-    joined.filter(|p| p.parent().is_some_and(|d| d.as_os_str().eq_ignore_ascii_case(dir))).or_else(|| name(pidl))
+    joined
+        .filter(|p| p.parent().is_some_and(|d| norm_dir_key(&d.to_string_lossy()) == dir_key) || p.exists())
+        .or_else(|| name(pidl))
 }
 
 // the rest of the browser interface: nothing to offer
@@ -251,4 +304,17 @@ impl IWebBrowser2_Impl for Browser_Impl {
     fn SetAddressBar(&self, _value: windows::Win32::Foundation::VARIANT_BOOL) -> Result<()> { nope() }
     fn Resizable(&self) -> Result<windows::Win32::Foundation::VARIANT_BOOL> { nope() }
     fn SetResizable(&self, _value: windows::Win32::Foundation::VARIANT_BOOL) -> Result<()> { nope() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::norm_dir_key;
+
+    #[test]
+    fn dir_keys_ignore_trailing_slashes_except_drive_root() {
+        assert_eq!(norm_dir_key(r"C:\"), r"c:\");
+        assert_eq!(norm_dir_key(r"c:/"), r"c:\");
+        assert_eq!(norm_dir_key(r"D:\Games\"), r"d:\games");
+        assert_eq!(norm_dir_key(r"d:/games"), r"d:\games");
+    }
 }

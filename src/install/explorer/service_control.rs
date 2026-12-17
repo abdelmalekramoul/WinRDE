@@ -48,7 +48,7 @@ impl Handle {
             }
             if Instant::now() >= deadline {
                 return Err(tf!("{name}: служба не достигла нужного состояния (код {state})",
-                    "{name}: service did not reach the expected state (status {state})"));
+                    "{name}: service did not reach the expected state (status {state})", es: "{name}: el servicio no llegó al estado esperado (estado {state})", de: "{name}: Der Dienst hat den erwarteten Zustand nicht erreicht (Status {state})", fr: "{name} : le service n’a pas atteint l’état attendu (état {state})", tr: "{name}: hizmet beklenen duruma ulaşmadı (durum {state})", tw: "{name}：服務未達到預期狀態（狀態 {state}）"));
             }
             thread::sleep(Duration::from_millis(250));
         }
@@ -74,7 +74,7 @@ pub(super) fn is_stopped(name: &str) -> Result<bool, String> {
 pub(super) fn current_state(name: &str) -> Result<ServiceState, String> {
     let status = settled_status(name)?;
     ServiceState::from_status(status).ok_or_else(|| tf!("{name}: нельзя сохранить состояние службы (код {status})",
-        "{name}: cannot save the service state (status {status})"))
+        "{name}: cannot save the service state (status {status})", es: "{name}: no se puede guardar el estado del servicio (estado {status})", de: "{name}: Der Dienstzustand kann nicht gespeichert werden (Status {status})", fr: "{name} : impossible d’enregistrer l’état du service (état {status})", tr: "{name}: hizmet durumunu kaydedilemiyor (durum {status})", tw: "{name}：無法儲存服務狀態（狀態 {status}）"))
 }
 
 pub(super) fn change_start(name: &str, start: u32) -> Result<(), String> {

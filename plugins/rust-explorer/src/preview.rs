@@ -1,7 +1,7 @@
 //! A bigger picture next to the pointer while it rests on a picture or a video (#139), like QTTabBar.
 //! shortcut: a video shows its thumbnail frame, it does not play; playing needs Media Foundation.
 #![allow(unsafe_op_in_unsafe_fn)]
-use std::{cell::Cell, fs, os::windows::fs::MetadataExt, path::{Path, PathBuf}, ptr};
+use std::{cell::Cell, fs, os::windows::fs::MetadataExt, path::{Path, PathBuf}, ptr, sync::{OnceLock, atomic::{AtomicUsize, Ordering::Relaxed}, mpsc}};
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
@@ -11,6 +11,13 @@ use windows_sys::Win32::{
 
 const WM_IMAGE: u32 = WM_APP + 20; // worker -> list: wp = which hover asked, lp = HBITMAP
 const SIZE: i32 = 400;
+
+static LATEST: AtomicUsize = AtomicUsize::new(0);
+static PREVIEW_TX: OnceLock<mpsc::Sender<(usize, usize, PathBuf)>> = OnceLock::new();
+
+fn should_decode(asked: usize, latest: &AtomicUsize) -> bool {
+    asked == latest.load(Relaxed)
+}
 
 thread_local! {
     static POPUP: Cell<isize> = const { Cell::new(0) };
@@ -48,7 +55,9 @@ pub unsafe fn attach(list: HWND) {
 
 unsafe fn hide() {
     ROW.set(-1);
-    ASKED.set(ASKED.get().wrapping_add(1));
+    let next = ASKED.get().wrapping_add(1);
+    ASKED.set(next);
+    LATEST.store(next, Relaxed);
     if POPUP.get() != 0 {
         ShowWindow(POPUP.get() as HWND, SW_HIDE);
     }
@@ -87,16 +96,23 @@ unsafe fn ask(list: HWND) {
     let Some(path) = path.filter(|p| is_media(p)) else { return };
     ROW.set(row);
     let (asked, to) = (ASKED.get(), list as usize);
-    std::thread::spawn(move || {
-        if !local_file(&path) {
-            return;
-        }
-        if let Some(bmp) = super::sh::image(&path, SIZE) {
-            if PostMessageW(to as HWND, WM_IMAGE, asked, bmp) == 0 {
-                DeleteObject(bmp as _);
+    let tx = PREVIEW_TX.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<(usize, usize, PathBuf)>();
+        std::thread::spawn(move || {
+            for (asked, to, path) in rx {
+                if !should_decode(asked, &LATEST) || !local_file(&path) {
+                    continue;
+                }
+                if let Some(bmp) = super::sh::image(&path, SIZE) {
+                    if !should_decode(asked, &LATEST) || PostMessageW(to as HWND, WM_IMAGE, asked, bmp) == 0 {
+                        DeleteObject(bmp as _);
+                    }
+                }
             }
-        }
+        });
+        tx
     });
+    let _ = tx.send((asked, to, path));
 }
 
 unsafe fn show(list: HWND, bmp: isize) {
@@ -188,5 +204,15 @@ mod tests {
     fn pictures_and_videos_only() {
         assert!(is_media(Path::new("a.MP4")) && is_media(Path::new("b.jpg")));
         assert!(!is_media(Path::new("c.txt")) && !is_media(Path::new("mp4")));
+    }
+
+    #[test]
+    fn stale_preview_requests_are_skipped() {
+        let latest = AtomicUsize::new(5);
+        assert!(should_decode(5, &latest));
+        assert!(!should_decode(4, &latest));
+        latest.store(6, Relaxed);
+        assert!(!should_decode(5, &latest));
+        assert!(should_decode(6, &latest));
     }
 }

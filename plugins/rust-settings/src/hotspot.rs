@@ -59,11 +59,11 @@ pub fn set(on: bool, done: impl FnOnce() + Send + 'static) {
                 let r = if on { m.StartTetheringAsync() } else { m.StopTetheringAsync() }.and_then(|a| a.join());
                 match r {
                     Ok(r) if r.Status().is_ok_and(|s| s == TetheringOperationStatus::Success) => String::new(),
-                    Ok(r) => r.AdditionalErrorMessage().map(|s| s.to_string()).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| tf!("ошибка {}", "error {}", ja: "エラー {}", pt: "erro {}", zh: "错误 {}", r.Status().map_or(-1, |s| s.0))),
+                    Ok(r) => r.AdditionalErrorMessage().map(|s| s.to_string()).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| tf!("ошибка {}", "error {}", ja: "エラー {}", pt: "erro {}", zh: "错误 {}", de: "Fehler {}", fr: "erreur {}", tr: "hata {}", tw: "錯誤 {}", r.Status().map_or(-1, |s| s.0))),
                     Err(e) => e.message(),
                 }
             }
-            None => t!("Нет подключения к интернету для раздачи", "No internet connection to share", ja: "共有できるインターネット接続がありません", pt: "Sem conexão com a internet para compartilhar", zh: "没有可共享的互联网连接").into(),
+            None => t!("Нет подключения к интернету для раздачи", "No internet connection to share", ja: "共有できるインターネット接続がありません", pt: "Sem conexão com a internet para compartilhar", zh: "没有可共享的互联网连接", es: "No hay conexión a internet para compartir", de: "Keine Internetverbindung zum Teilen", fr: "Aucune connexion Internet à partager", tr: "Paylaşılacak internet bağlantısı yok", tw: "沒有可分享的網際網路連線").into(),
         };
         read(note);
         done();
@@ -83,7 +83,7 @@ pub fn valid_pass(s: &str) -> bool {
 /// Saves a new name (`pass` None) or password (`ssid` None) of the shared network; Windows applies it the next time it starts.
 pub fn configure(ssid: Option<String>, pass: Option<String>, done: impl FnOnce() + Send + 'static) {
     std::thread::spawn(move || {
-        let r = manager().ok_or_else(|| t!("Нет подключения к интернету для раздачи", "No internet connection to share", ja: "共有できるインターネット接続がありません", pt: "Sem conexão com a internet para compartilhar", zh: "没有可共享的互联网连接").to_string()).and_then(|m| {
+        let r = manager().ok_or_else(|| t!("Нет подключения к интернету для раздачи", "No internet connection to share", ja: "共有できるインターネット接続がありません", pt: "Sem conexão com a internet para compartilhar", zh: "没有可共享的互联网连接", es: "No hay conexión a internet para compartir", de: "Keine Internetverbindung zum Teilen", fr: "Aucune connexion Internet à partager", tr: "Paylaşılacak internet bağlantısı yok", tw: "沒有可分享的網際網路連線").to_string()).and_then(|m| {
             let c = m.GetCurrentAccessPointConfiguration().map_err(|e| e.message())?;
             if let Some(s) = &ssid {
                 c.SetSsid(&HSTRING::from(s)).map_err(|e| e.message())?;

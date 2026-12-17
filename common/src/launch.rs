@@ -12,7 +12,7 @@
 //! an app opened from the bar that asked for admin rights got a copy without them, quietly (WinRust Disk relaunched
 //! itself that way forever). Other callers keep `runas /trustlevel`; ShellExecuteW is the last resort.
 
-use std::process::Command;
+use std::{path::Path, process::Command};
 
 /// CreateProcessW flag: no console window for the helper.
 const NO_WINDOW: u32 = 0x0800_0000;
@@ -67,6 +67,39 @@ pub fn program(target: &str) -> bool {
         }
     }
     shell_execute(target)
+}
+
+/// Starts an executable with arguments using the desktop user's normal token.
+pub(crate) fn executable_args(exe: &Path, args: &[&str]) -> bool {
+    use std::{os::windows::process::CommandExt, process::Stdio};
+    if elevated() {
+        let mut cmdline = quoted_arg(&exe.to_string_lossy());
+        for arg in args {
+            cmdline.push(' ');
+            cmdline.push_str(&quoted_arg(arg));
+        }
+        return as_session_user(&cmdline)
+            || Command::new("runas").args(["/trustlevel:0x20000", &cmdline]).creation_flags(NO_WINDOW).spawn().is_ok();
+    }
+    Command::new(exe).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
+}
+
+/// Windows doubles backslashes before a literal quote or the closing quote of an argument.
+fn quoted_arg(arg: &str) -> String {
+    let mut out = String::from("\"");
+    let mut slashes = 0;
+    for c in arg.chars() {
+        if c == '\\' {
+            slashes += 1;
+            continue;
+        }
+        out.extend(std::iter::repeat_n('\\', if c == '"' { 2 * slashes + 1 } else { slashes }));
+        out.push(c);
+        slashes = 0;
+    }
+    out.extend(std::iter::repeat_n('\\', 2 * slashes));
+    out.push('"');
+    out
 }
 
 /// This process really has admin rights: the Administrators group is on. The "basic user" token says it is elevated too

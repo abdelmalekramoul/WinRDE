@@ -1,10 +1,13 @@
-//! The UI style shared by the WinRust programs: %ProgramData%\WinRust\style.txt holds its name (the topbar gear menu writes it).
+//! The UI style shared by the WinRust programs: %ProgramData%\WinRust\style.txt holds its name (the topbar settings window writes it).
 //! Programs re-read it at most once a second and repaint at once on the broadcast `set_style` sends (`msg()`).
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed},
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, RegisterWindowMessageW};
+
+mod windows_looks;
+pub use windows_looks::{WindowsLooks, following_windows, refresh_windows_look, set_windows_looks, windows_looks};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Style {
@@ -16,9 +19,11 @@ pub enum Style {
     Ruby,     // deep ruby, a smooth glossy gradient
     Win98,    // BETA: classic grey, navy accent, square corners, Tahoma
     Win7,     // BETA: Aero-like glass blue
+    Win11Light,
+    Win11Dark,
 }
 
-pub const ALL: [Style; 8] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7];
+pub const ALL: [Style; 10] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark];
 
 impl Style {
     pub fn name(self) -> &'static str {
@@ -31,6 +36,8 @@ impl Style {
             Style::Ruby => "ruby",
             Style::Win98 => "win98",
             Style::Win7 => "win7",
+            Style::Win11Light => "win11-light",
+            Style::Win11Dark => "win11-dark",
         }
     }
     /// Unknown or empty text (no file yet, a hand edit) is the normal style.
@@ -51,7 +58,7 @@ impl Style {
     }
     /// Dark text on a light background.
     pub fn light(self) -> bool {
-        matches!(self, Style::Road | Style::Win98)
+        matches!(self, Style::Road | Style::Win98 | Style::Win11Light)
     }
 }
 
@@ -73,6 +80,14 @@ fn store(s: Style) {
 
 /// Reads the file again now (on the "style changed" broadcast).
 pub fn reload() {
+    reload_manual_style();
+    if windows_looks::reload() {
+        COLORS_AT.store(0, Relaxed);
+        OPACITY_AT.store(0, Relaxed);
+    }
+}
+
+fn reload_manual_style() {
     crate::reload_lang(); // the same broadcast also announces a language switch
     // WINRUST_STYLE overrides the file for this process only (to look at a style without switching every window)
     let name = std::env::var("WINRUST_STYLE").ok().or_else(|| file().and_then(|f| std::fs::read_to_string(f).ok()));
@@ -81,42 +96,91 @@ pub fn reload() {
 
 /// The current style. The file is read again at most once a second, so a program that missed the broadcast still follows.
 pub fn style() -> Style {
+    if let Some(look) = windows_looks::active() { return look.style; }
     if CUR.load(Relaxed) == u8::MAX || now_ms().saturating_sub(READ_AT.load(Relaxed)) > 1000 {
-        reload();
+        reload_manual_style();
     }
     ALL[CUR.load(Relaxed) as usize % ALL.len()]
 }
 
 /// Switches this process, writes the choice and tells the other WinRust windows to repaint in it.
 pub fn set_style(s: Style) {
+    windows_looks::clear();
     store(s);
     if let Some(f) = file() {
         let _ = std::fs::create_dir_all(f.parent().unwrap());
         let _ = std::fs::write(f, s.name());
     }
-    unsafe { PostMessageW(HWND_BROADCAST, msg(), 0, 0) };
+    broadcast();
 }
 
+/// Notify windows after the effective look changes.
+pub fn broadcast() {
+    unsafe { PostMessageW(HWND_BROADCAST, msg(), 0, 0) };
+}
 fn autohide_file() -> Option<PathBuf> {
     std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("WinRust").join("autohide.txt"))
 }
 
-/// The bar hides when the pointer is away and comes back at the screen edge (off unless the file says 1). Re-read once a second.
-pub fn autohide() -> bool {
+/// The bar hides when the pointer is away and comes back at the screen edge: never, only while the window in front
+/// is in its way, or always (#458). autohide.txt holds 0, 2 or 1.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AutoHide {
+    Off,
+    Always,
+    Smart,
+}
+
+/// Re-read once a second.
+pub fn autohide_mode() -> AutoHide {
     if now_ms().saturating_sub(HIDE_AT.load(Relaxed)) > 1000 {
-        HIDE.store(autohide_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| s.trim() == "1") as u8, Relaxed);
+        HIDE.store(autohide_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|s| s.trim().parse().ok()).unwrap_or(0), Relaxed);
         HIDE_AT.store(now_ms(), Relaxed);
     }
-    HIDE.load(Relaxed) == 1
+    match HIDE.load(Relaxed) {
+        1 => AutoHide::Always,
+        2 => AutoHide::Smart,
+        _ => AutoHide::Off,
+    }
+}
+
+/// The bar may hide, so it reserves no strip of the screen.
+pub fn autohide() -> bool {
+    autohide_mode() != AutoHide::Off
 }
 
 static HIDE: AtomicU8 = AtomicU8::new(0);
 static HIDE_AT: AtomicU64 = AtomicU64::new(0);
 
-pub fn set_autohide(on: bool) {
-    HIDE.store(on as u8, Relaxed);
+pub fn set_autohide_mode(m: AutoHide) {
+    HIDE.store(m as u8, Relaxed);
     HIDE_AT.store(now_ms(), Relaxed);
     if let Some(f) = autohide_file() {
+        let _ = std::fs::create_dir_all(f.parent().unwrap());
+        let _ = std::fs::write(f, (m as u8).to_string());
+    }
+}
+
+fn floating_file() -> Option<PathBuf> {
+    std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("WinRust").join("floating.txt"))
+}
+
+static FLOATING: AtomicU8 = AtomicU8::new(0);
+static FLOATING_AT: AtomicU64 = AtomicU64::new(0);
+
+/// Whether non-Dock bars use the floating appearance. Re-read once a second.
+pub fn floating() -> bool {
+    if now_ms().saturating_sub(FLOATING_AT.load(Relaxed)) > 1000 {
+        FLOATING.store(floating_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| s.trim() == "1") as u8, Relaxed);
+        FLOATING_AT.store(now_ms(), Relaxed);
+    }
+    FLOATING.load(Relaxed) == 1
+}
+
+pub fn set_floating(on: bool) {
+    FLOATING.store(on as u8, Relaxed);
+    FLOATING_AT.store(now_ms(), Relaxed);
+    if let Some(f) = floating_file() {
         let _ = std::fs::create_dir_all(f.parent().unwrap());
         let _ = std::fs::write(f, if on { "1" } else { "0" });
     }
@@ -129,10 +193,11 @@ fn left_file() -> Option<PathBuf> {
 static LEFT: AtomicU8 = AtomicU8::new(0);
 static LEFT_AT: AtomicU64 = AtomicU64::new(0);
 
-/// Start and the pinned apps sit at the bar's left end, like Windows 10 (off unless the file says 1). Re-read once a second.
+/// Start and the pinned apps sit at the bar's left end, like Windows 10. The file says 1 or 0; without it the bar looks like the
+/// Windows it runs on: left on 10, centered on 11. Re-read once a second.
 pub fn align_left() -> bool {
     if now_ms().saturating_sub(LEFT_AT.load(Relaxed)) > 1000 {
-        LEFT.store(left_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| s.trim() == "1") as u8, Relaxed);
+        LEFT.store(left_file().and_then(|f| std::fs::read_to_string(f).ok()).map_or(!crate::win11(), |s| s.trim() == "1") as u8, Relaxed);
         LEFT_AT.store(now_ms(), Relaxed);
     }
     LEFT.load(Relaxed) == 1
@@ -145,6 +210,57 @@ pub fn set_align_left(on: bool) {
         let _ = std::fs::create_dir_all(f.parent().unwrap());
         let _ = std::fs::write(f, if on { "1" } else { "0" });
     }
+}
+
+/// A 0/1 switch in %ProgramData%\WinRust\<file>, read again at most once a second. No file = the caller's default.
+struct Flag {
+    file: &'static str,
+    val: AtomicU8, // 0 off, 1 on, MAX not read yet
+    at: AtomicU64,
+}
+
+impl Flag {
+    const fn new(file: &'static str) -> Flag {
+        Flag { file, val: AtomicU8::new(u8::MAX), at: AtomicU64::new(0) }
+    }
+    fn path(&self) -> Option<PathBuf> {
+        std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("WinRust").join(self.file))
+    }
+    fn get(&self, default: impl FnOnce() -> bool) -> bool {
+        if self.val.load(Relaxed) == u8::MAX || now_ms().saturating_sub(self.at.load(Relaxed)) > 1000 {
+            let on = self.path().and_then(|f| std::fs::read_to_string(f).ok()).map_or_else(default, |s| s.trim() == "1");
+            self.val.store(on as u8, Relaxed);
+            self.at.store(now_ms(), Relaxed);
+        }
+        self.val.load(Relaxed) == 1
+    }
+    fn set(&self, on: bool) {
+        self.val.store(on as u8, Relaxed);
+        self.at.store(now_ms(), Relaxed);
+        if let Some(f) = self.path() {
+            let _ = std::fs::create_dir_all(f.parent().unwrap());
+            let _ = std::fs::write(f, if on { "1" } else { "0" });
+        }
+    }
+    /// Back to the default: the file goes, the next `get` asks the default again.
+    fn clear(&self) {
+        self.val.store(u8::MAX, Relaxed);
+        if let Some(f) = self.path() {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+}
+
+static TRAY_ALL: Flag = Flag::new("tray-all.txt");
+
+/// Every tray icon sits on the bar, none behind the arrow. Without a choice of ours: Windows 10's "Always show all icons"
+/// (Windows 11 dropped that switch; its per-icon choices seed the bar instead, see topbar's tray.rs).
+pub fn tray_all() -> bool {
+    TRAY_ALL.get(|| !crate::win11() && crate::reg::get_dword(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer", "EnableAutoTray") == Some(0))
+}
+
+pub fn set_tray_all(on: bool) {
+    TRAY_ALL.set(on);
 }
 
 fn start_left_file() -> Option<PathBuf> {
@@ -271,7 +387,7 @@ pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
 }
 
 /// In the order of `ALL`. Neutral, low-contrast surfaces and one restrained accent (the look of macOS / modern fintech apps).
-pub const PALS: [Pal; 8] = [
+pub const PALS: [Pal; 10] = [
     // normal: graphite with the Apple system blue
     Pal { bg: rgb(22, 22, 24), line: rgb(46, 46, 50), hover: rgb(36, 36, 40), active: rgb(44, 44, 49), accent: rgb(10, 132, 255), text: rgb(245, 245, 247), dim: rgb(142, 142, 147) },
     // terminal: green on black
@@ -288,6 +404,10 @@ pub const PALS: [Pal; 8] = [
     Pal { bg: rgb(192, 192, 192), line: rgb(128, 128, 128), hover: rgb(212, 208, 200), active: rgb(160, 160, 160), accent: rgb(0, 0, 128), text: rgb(0, 0, 0), dim: rgb(64, 64, 64) },
     // win7: Aero glass blue
     Pal { bg: rgb(31, 58, 96), line: rgb(72, 108, 154), hover: rgb(58, 92, 138), active: rgb(74, 112, 160), accent: rgb(120, 190, 255), text: rgb(255, 255, 255), dim: rgb(176, 198, 226) },
+    // Windows 11 light: neutral surfaces, subtle borders, and the system blue accent
+    Pal { bg: rgb(243, 243, 243), line: rgb(229, 229, 229), hover: rgb(234, 234, 234), active: rgb(214, 214, 214), accent: rgb(0, 103, 192), text: rgb(26, 26, 26), dim: rgb(97, 97, 97) },
+    // Windows 11 dark: charcoal surfaces and the brighter dark-mode system accent
+    Pal { bg: rgb(32, 32, 32), line: rgb(59, 59, 59), hover: rgb(42, 42, 42), active: rgb(51, 51, 51), accent: rgb(96, 205, 255), text: rgb(255, 255, 255), dim: rgb(157, 157, 157) },
 ];
 
 /// Status colours shared by every style (Apple's dark-mode system green, yellow, red).
@@ -361,6 +481,9 @@ fn colors_text(c: &[u32; 7], sep: &str) -> String {
 
 /// The user's colours (one per `COLOR_NAMES`, u32::MAX = not set), None when none is set. Re-read once a second.
 pub fn custom_colors() -> Option<[u32; 7]> {
+    if let Some(look) = windows_looks::active() {
+        return look.colors.iter().any(|&v| v != u32::MAX).then_some(look.colors);
+    }
     let mut c = COLORS.lock().unwrap();
     if now_ms().saturating_sub(COLORS_AT.load(Relaxed)) > 1000 {
         *c = read_colors();
@@ -383,6 +506,7 @@ pub fn reset_custom() {
 }
 
 fn save_colors(c: [u32; 7]) {
+    windows_looks::clear();
     let text = colors_text(&c, "\n");
     if let Some(f) = colors_file() {
         let _ = std::fs::create_dir_all(f.parent().unwrap());
@@ -402,6 +526,7 @@ static OPACITY_AT: AtomicU64 = AtomicU64::new(0);
 
 /// How opaque the topbar is, percent (30..=100). Re-read once a second.
 pub fn bar_opacity() -> u8 {
+    if let Some(look) = windows_looks::active() { return look.opacity; }
     if now_ms().saturating_sub(OPACITY_AT.load(Relaxed)) > 1000 {
         let v = opacity_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|s| s.trim().parse::<u8>().ok()).map_or(100, |v| v.clamp(30, 100));
         OPACITY.store(v, Relaxed);
@@ -411,6 +536,7 @@ pub fn bar_opacity() -> u8 {
 }
 
 pub fn set_bar_opacity(v: u8) {
+    windows_looks::clear(); // a manual change ends "Follow Windows"
     let v = v.clamp(30, 100);
     OPACITY.store(v, Relaxed);
     OPACITY_AT.store(now_ms(), Relaxed);
@@ -443,7 +569,8 @@ impl Theme {
     }
     /// What is on screen now.
     pub fn current(name: &str) -> Theme {
-        Theme { name: name.into(), style: style(), colors: read_colors(), opacity: bar_opacity() }
+        let colors = windows_looks::active().map_or_else(read_colors, |look| look.colors);
+        Theme { name: name.into(), style: style(), colors, opacity: bar_opacity() }
     }
     /// Switches every WinRust window to this look.
     pub fn apply(&self) {
@@ -465,17 +592,21 @@ pub fn themes() -> Vec<Theme> {
 pub fn save_themes(t: &[Theme]) {
     if let Some(f) = themes_file() {
         let _ = std::fs::create_dir_all(f.parent().unwrap());
-        let _ = std::fs::write(f, t.iter().map(|t| t.line() + "\n").collect::<String>());
+        if std::fs::write(f, t.iter().map(|t| t.line() + "\n").collect::<String>()).is_ok() && windows_looks::reload() {
+            broadcast();
+        }
     }
 }
 
-/// Everything the gear menu sets, back to how a fresh install looks (the saved templates stay).
+/// Everything the bar settings window sets, back to how a fresh install looks (the saved templates stay).
 pub fn reset_all() {
     set_side(Side::Bottom);
     set_bar_size(1);
     set_icon_size(60);
-    set_autohide(false);
-    set_align_left(false);
+    set_autohide_mode(AutoHide::Off);
+    set_floating(false);
+    set_align_left(!crate::win11()); // as a fresh install on this Windows: left on 10, centered on 11
+    TRAY_ALL.clear();
     set_start_left(false);
     set_alttab_per_monitor(false);
     Theme { name: String::new(), style: Style::Normal, colors: [u32::MAX; 7], opacity: 100 }.apply();
@@ -502,10 +633,14 @@ pub fn mix(a: u32, b: u32, t: f32) -> u32 {
 
 /// The White road background over `r`: faceted ivory triangles, a few of them traced in gold.
 /// Does nothing in the other styles. Needs GDI+ started (GdiplusStartup) by the program.
+///
+/// # Safety
+/// `dc` must be a valid device context for the whole call.
 pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sys::Win32::Foundation::RECT, scale: f32) {
     use windows_sys::Win32::Graphics::GdiPlus::*;
-    let ruby = style() == Style::Ruby;
-    if !style().light() && !ruby {
+    let s = style();
+    let ruby = s == Style::Ruby;
+    if !matches!(s, Style::Road | Style::Win98) && !ruby {
         return;
     }
     let mut g: *mut GpGraphics = std::ptr::null_mut();
@@ -603,65 +738,6 @@ pub fn icon_face() -> &'static str {
     F.get_or_init(|| if font_file("SegoeIcons.ttf") { "Segoe Fluent Icons" } else { "Segoe MDL2 Assets" })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names_round_trip_and_junk_is_normal() {
-        for s in ALL {
-            assert_eq!(Style::parse(s.name()), s);
-        }
-        assert_eq!(Style::parse(" Tiling\r\n"), Style::Tiling);
-        assert_eq!(Style::parse(""), Style::Normal);
-        assert_eq!(Style::parse("neon"), Style::Normal);
-        assert_eq!(PALS.len(), ALL.len());
-    }
-
-    #[test]
-    fn hash_is_stable_and_in_range() {
-        assert_eq!(hash(3, 4, 1), hash(3, 4, 1));
-        assert!((0..50).all(|i| (0.0..=1.0).contains(&hash(i, -i, 2))));
-        assert_eq!(mix(rgb(0, 0, 0), rgb(200, 100, 50), 0.5), rgb(100, 50, 25));
-    }
-
-    #[test]
-    fn theme_line_round_trips() {
-        let mut c = [u32::MAX; 7];
-        c[0] = rgb(1, 2, 3);
-        c[4] = rgb(250, 128, 0);
-        let t = Theme { name: "Ночь\tтест".into(), style: Style::Ruby, colors: c, opacity: 70 };
-        let back = Theme::parse(&t.line()).unwrap();
-        assert_eq!(back.name, "Ночь тест");
-        assert_eq!((back.style, back.colors, back.opacity), (Style::Ruby, c, 70));
-        assert_eq!(Theme::parse("a\tnormal\t5\t").unwrap().opacity, 30);
-        assert!(Theme::parse("").is_none() && Theme::parse("x\tnormal").is_none());
-        let mut one = [u32::MAX; 7];
-        one[0] = rgb(1, 2, 3);
-        assert_eq!(parse_colors("bg=010203\nzz=1;text=GG"), one);
-    }
-
-    #[test]
-    fn side_parses_and_defaults_to_bottom() {
-        assert_eq!(Side::parse(" Left
-"), Side::Left);
-        assert_eq!(Side::parse("right"), Side::Right);
-        assert_eq!(Side::parse("TOP"), Side::Top);
-        assert_eq!(Side::Top.name(), "top");
-        assert_eq!(Side::parse(""), Side::Bottom);
-        assert_eq!(Side::parse("unknown"), Side::Bottom);
-    }
-
-    #[test]
-    fn icon_size_accepts_menu_choices_only() {
-        assert_eq!(valid_icon_size(50), Some(50));
-        assert_eq!(valid_icon_size(60), Some(60));
-        assert_eq!(valid_icon_size(100), Some(100));
-        assert_eq!(valid_icon_size(55), None);
-        assert_eq!(valid_icon_size(0), None);
-    }
-}
-
 fn size_file() -> Option<PathBuf> {
     std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("WinRust").join("bar-size.txt"))
 }
@@ -742,5 +818,78 @@ pub fn set_alttab_per_monitor(on: bool) {
     if let Some(f) = mon_file() {
         let _ = std::fs::create_dir_all(f.parent().unwrap());
         let _ = std::fs::write(f, if on { "1" } else { "0" });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_round_trip_and_junk_is_normal() {
+        for s in ALL {
+            assert_eq!(Style::parse(s.name()), s);
+        }
+        assert_eq!(Style::parse(" Tiling\r\n"), Style::Tiling);
+        assert_eq!(Style::parse(""), Style::Normal);
+        assert_eq!(Style::parse("neon"), Style::Normal);
+        assert_eq!(PALS.len(), ALL.len());
+    }
+
+    #[test]
+    fn windows_11_styles_have_light_and_dark_palettes() {
+        assert_eq!(Style::parse("WIN11-LIGHT"), Style::Win11Light);
+        assert_eq!(Style::parse("win11-dark"), Style::Win11Dark);
+        assert!(Style::Win11Light.light());
+        assert!(!Style::Win11Dark.light());
+        assert!(!Style::Win11Light.square() && !Style::Win11Dark.square());
+        assert!(!Style::Win11Light.beta() && !Style::Win11Dark.beta());
+        assert_eq!(PALS[8].bg, rgb(243, 243, 243));
+        assert_eq!(PALS[9].bg, rgb(32, 32, 32));
+        assert_eq!(PALS[8].accent, rgb(0, 103, 192));
+        assert_eq!(PALS[9].accent, rgb(96, 205, 255));
+    }
+
+    #[test]
+    fn hash_is_stable_and_in_range() {
+        assert_eq!(hash(3, 4, 1), hash(3, 4, 1));
+        assert!((0..50).all(|i| (0.0..=1.0).contains(&hash(i, -i, 2))));
+        assert_eq!(mix(rgb(0, 0, 0), rgb(200, 100, 50), 0.5), rgb(100, 50, 25));
+    }
+
+    #[test]
+    fn theme_line_round_trips() {
+        let mut c = [u32::MAX; 7];
+        c[0] = rgb(1, 2, 3);
+        c[4] = rgb(250, 128, 0);
+        let t = Theme { name: "Ночь\tтест".into(), style: Style::Ruby, colors: c, opacity: 70 };
+        let back = Theme::parse(&t.line()).unwrap();
+        assert_eq!(back.name, "Ночь тест");
+        assert_eq!((back.style, back.colors, back.opacity), (Style::Ruby, c, 70));
+        assert_eq!(Theme::parse("a\tnormal\t5\t").unwrap().opacity, 30);
+        assert!(Theme::parse("").is_none() && Theme::parse("x\tnormal").is_none());
+        let mut one = [u32::MAX; 7];
+        one[0] = rgb(1, 2, 3);
+        assert_eq!(parse_colors("bg=010203\nzz=1;text=GG"), one);
+    }
+
+    #[test]
+    fn side_parses_and_defaults_to_bottom() {
+        assert_eq!(Side::parse(" Left
+"), Side::Left);
+        assert_eq!(Side::parse("right"), Side::Right);
+        assert_eq!(Side::parse("TOP"), Side::Top);
+        assert_eq!(Side::Top.name(), "top");
+        assert_eq!(Side::parse(""), Side::Bottom);
+        assert_eq!(Side::parse("unknown"), Side::Bottom);
+    }
+
+    #[test]
+    fn icon_size_accepts_menu_choices_only() {
+        assert_eq!(valid_icon_size(50), Some(50));
+        assert_eq!(valid_icon_size(60), Some(60));
+        assert_eq!(valid_icon_size(100), Some(100));
+        assert_eq!(valid_icon_size(55), None);
+        assert_eq!(valid_icon_size(0), None);
     }
 }

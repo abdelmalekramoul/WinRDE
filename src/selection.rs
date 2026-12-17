@@ -6,6 +6,25 @@ pub(crate) fn selected_by_default(name: &str, installed: bool) -> bool {
     name != RUST_EXPLORER || installed
 }
 
+/// Resolve explicit names and "all" in installer table order, regardless of the argument order.
+pub(crate) fn install_order<'a, I: Iterator<Item = usize>>(
+    names: &[&'a str],
+    defaults: impl Fn() -> I,
+    find: impl Fn(&str) -> Option<usize>,
+) -> Result<Vec<usize>, &'a str> {
+    let mut indices = Vec::new();
+    for &name in names {
+        if name == "all" {
+            indices.extend(defaults());
+        } else {
+            indices.push(find(name).ok_or(name)?);
+        }
+    }
+    indices.sort_unstable();
+    indices.dedup();
+    Ok(indices)
+}
+
 /// The "Express" choice of the window: the recommended components (not the Explorer replacement, never the extras), and
 /// everything already installed stays (express never removes anything).
 pub(crate) fn express_pick(name: &str, bulk: bool, installed: bool) -> bool {
@@ -29,9 +48,34 @@ pub(crate) fn linked(name: &str, on: bool) -> Option<(&'static str, bool)> {
     }
 }
 
+/// Safe Mode adds independent tools on a fresh install and only updates those tools on an existing one.
+pub(crate) fn safe_plan<'a>(components: impl IntoIterator<Item = (usize, &'a str, bool)>) -> (Vec<usize>, bool) {
+    let mut add = Vec::new();
+    let mut installed = Vec::new();
+    for (index, name, is_installed) in components {
+        if matches!(name, "wiztree" | "photoview" | "rust-settings") {
+            if is_installed {
+                installed.push(index);
+            } else {
+                add.push(index);
+            }
+        }
+    }
+    if add.is_empty() { (installed, true) } else { (add, false) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn install_order_expands_defaults_and_deduplicates_in_table_order() {
+        let plugins = ["rust-search", "topbar", RUST_EXPLORER, "purge"];
+        let defaults = || [0, 1].into_iter();
+        let find = |name: &str| plugins.iter().position(|&plugin| plugin == name);
+        assert_eq!(install_order(&[RUST_EXPLORER, "all", "topbar"], defaults, find), Ok(vec![0, 1, 2]));
+        assert_eq!(install_order(&["purge", "unknown"], defaults, find), Err("unknown"));
+    }
 
     #[test]
     fn plan_touches_only_the_difference() {
@@ -69,5 +113,19 @@ mod tests {
     #[test]
     fn existing_rust_explorer_is_selected_for_gui_updates() {
         assert!(selected_by_default(RUST_EXPLORER, true));
+    }
+
+    #[test]
+    fn safe_mode_only_adds_or_updates_the_independent_tools() {
+        let names = [
+            "rust-search", "rtaskmgr-win32", "topbar", RUST_EXPLORER, "wiztree", "photoview",
+            "rust-settings", "debloat", "purge", "future-plugin",
+        ];
+        let plan = |installed: &[usize]| safe_plan(
+            names.into_iter().enumerate().map(|(i, name)| (i, name, installed.contains(&i)))
+        );
+        assert_eq!(plan(&[]), (vec![4, 5, 6], false));
+        assert_eq!(plan(&[0, 1, 2, 3, 4, 7, 8]), (vec![5, 6], false));
+        assert_eq!(plan(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), (vec![4, 5, 6], true));
     }
 }

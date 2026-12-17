@@ -20,11 +20,11 @@ struct Source {
 }
 
 static SOURCES: std::sync::LazyLock<[Source; 5]> = std::sync::LazyLock::new(|| [
-    Source { label: t!("Реестр, текущий пользователь", "Registry, current user", ja: "レジストリ (現在のユーザー)", pt: "Registro, usuário atual", zh: "注册表，当前用户"), hklm: false, run: Some(RUN), approved: "Run" },
-    Source { label: t!("Реестр, все пользователи", "Registry, all users", ja: "レジストリ (全ユーザー)", pt: "Registro, todos os usuários", zh: "注册表，所有用户"), hklm: true, run: Some(RUN), approved: "Run" },
-    Source { label: t!("Реестр, все пользователи (32-бит)", "Registry, all users (32-bit)", ja: "レジストリ (全ユーザー、32 ビット)", pt: "Registro, todos os usuários (32 bits)", zh: "注册表，所有用户（32 位）"), hklm: true, run: Some(RUN32), approved: "Run32" },
-    Source { label: t!("Папка автозагрузки (пользователь)", "Startup folder (user)", ja: "スタートアップ フォルダー (ユーザー)", pt: "Pasta Inicializar (usuário)", zh: "启动文件夹（当前用户）"), hklm: false, run: None, approved: "StartupFolder" },
-    Source { label: t!("Папка автозагрузки (все)", "Startup folder (all users)", ja: "スタートアップ フォルダー (全ユーザー)", pt: "Pasta Inicializar (todos os usuários)", zh: "启动文件夹（所有用户）"), hklm: true, run: None, approved: "StartupFolder" },
+    Source { label: t!("Реестр, текущий пользователь", "Registry, current user", ja: "レジストリ (現在のユーザー)", pt: "Registro, usuário atual", zh: "注册表，当前用户", es: "Registro, usuario actual", de: "Registrierung, aktueller Benutzer", fr: "Registre, utilisateur actuel", tr: "Kayıt defteri, mevcut kullanıcı", tw: "登錄檔，目前使用者"), hklm: false, run: Some(RUN), approved: "Run" },
+    Source { label: t!("Реестр, все пользователи", "Registry, all users", ja: "レジストリ (全ユーザー)", pt: "Registro, todos os usuários", zh: "注册表，所有用户", es: "Registro, todos los usuarios", de: "Registrierung, alle Benutzer", fr: "Registre, tous les utilisateurs", tr: "Kayıt defteri, tüm kullanıcılar", tw: "登錄檔，所有使用者"), hklm: true, run: Some(RUN), approved: "Run" },
+    Source { label: t!("Реестр, все пользователи (32-бит)", "Registry, all users (32-bit)", ja: "レジストリ (全ユーザー、32 ビット)", pt: "Registro, todos os usuários (32 bits)", zh: "注册表，所有用户（32 位）", es: "Registro, todos los usuarios (32 bits)", de: "Registrierung, alle Benutzer (32 Bit)", fr: "Registre, tous les utilisateurs (32 bits)", tr: "Kayıt defteri, tüm kullanıcılar (32 bit)", tw: "登錄檔，所有使用者（32 位元）"), hklm: true, run: Some(RUN32), approved: "Run32" },
+    Source { label: t!("Папка автозагрузки (пользователь)", "Startup folder (user)", ja: "スタートアップ フォルダー (ユーザー)", pt: "Pasta Inicializar (usuário)", zh: "启动文件夹（当前用户）", es: "Carpeta Inicio (usuario)", de: "Autostart-Ordner (Benutzer)", fr: "Dossier de démarrage (utilisateur)", tr: "Başlangıç klasörü (kullanıcı)", tw: "啟動資料夾（目前使用者）"), hklm: false, run: None, approved: "StartupFolder" },
+    Source { label: t!("Папка автозагрузки (все)", "Startup folder (all users)", ja: "スタートアップ フォルダー (全ユーザー)", pt: "Pasta Inicializar (todos os usuários)", zh: "启动文件夹（所有用户）", es: "Carpeta Inicio (todos los usuarios)", de: "Autostart-Ordner (alle)", fr: "Dossier de démarrage (tous les utilisateurs)", tr: "Başlangıç klasörü (tüm kullanıcılar)", tw: "啟動資料夾（所有使用者）"), hklm: true, run: None, approved: "StartupFolder" },
 ]);
 
 pub struct Item {
@@ -42,8 +42,8 @@ pub const SERVICE: usize = 6;
 impl Item {
     pub fn source_label(&self) -> &'static str {
         match self.source {
-            TASK => t!("Планировщик заданий (при входе или загрузке)", "Task Scheduler (at sign-in or boot)", ja: "タスク スケジューラ (サインイン時または起動時)", pt: "Agendador de Tarefas (no logon ou na inicialização)", zh: "任务计划程序（登录或启动时）"),
-            SERVICE => t!("Служба с автозапуском (отключение = запуск вручную)", "Auto-start service (disabling = manual start)", ja: "自動開始サービス (無効にすると手動開始)", pt: "Serviço de início automático (desativar = início manual)", zh: "自动启动服务（禁用 = 手动启动）"),
+            TASK => t!("Планировщик заданий (при входе или загрузке)", "Task Scheduler (at sign-in or boot)", ja: "タスク スケジューラ (サインイン時または起動時)", pt: "Agendador de Tarefas (no logon ou na inicialização)", zh: "任务计划程序（登录或启动时）", es: "Programador de tareas (al iniciar sesión o arrancar)", de: "Aufgabenplanung (bei Anmeldung oder Start)", fr: "Planificateur de tâches (à l’ouverture de session ou au démarrage)", tr: "Görev Zamanlayıcı (oturum açılışında veya sistem açılışında)", tw: "工作排程器（登入或開機時）"),
+            SERVICE => t!("Служба с автозапуском (отключение = запуск вручную)", "Auto-start service (disabling = manual start)", ja: "自動開始サービス (無効にすると手動開始)", pt: "Serviço de início automático (desativar = início manual)", zh: "自动启动服务（禁用 = 手动启动）", es: "Servicio de inicio automático (deshabilitar = inicio manual)", de: "Dienst mit Autostart (Deaktivieren = manueller Start)", fr: "Service à démarrage automatique (la désactivation entraîne un démarrage manuel)", tr: "Otomatik hizmet (devre dışı bırakılınca elle başlar)", tw: "自動啟動服務（停用 = 手動啟動）"),
             i => SOURCES[i].label,
         }
     }

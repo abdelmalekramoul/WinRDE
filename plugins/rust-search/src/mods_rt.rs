@@ -229,7 +229,7 @@ pub fn search_rows(q: &str, all: &Scripts) -> Vec<String> {
             if let Ok(d) = sc.call(f, (q.to_string(),)) {
                 for (title, sub, act) in Script::rows(d) {
                     let act = act.strip_prefix("open:").map_or(act.clone(), |u| format!("sopen:{u}"));
-                    let sub = if sub.is_empty() { tf!("Мод {}", "Mod {}", ja: "MOD {}", pt: "Mod {}", zh: "模组 {}", sc.name) } else { sub };
+                    let sub = if sub.is_empty() { tf!("Мод {}", "Mod {}", ja: "MOD {}", pt: "Mod {}", zh: "模组 {}", tw: "模組 {}", sc.name) } else { sub };
                     v.push(quick::row(&title, &sub, "\u{EA86}", &act));
                 }
             }

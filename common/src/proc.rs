@@ -57,6 +57,11 @@ pub fn children(parents: &[u32]) -> Vec<u32> {
 
 /// Exe file name of one process (`SearchHost.exe`), without a snapshot of all of them. None when it cannot be opened.
 pub fn exe_name(pid: u32) -> Option<String> {
+    exe_path(pid).map(|path| path.rsplit('\\').next().unwrap_or("").to_string())
+}
+
+/// Full path of the exe of one process. None when it cannot be opened.
+pub fn exe_path(pid: u32) -> Option<String> {
     use windows_sys::Win32::System::Threading::{PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -66,9 +71,18 @@ pub fn exe_name(pid: u32) -> Option<String> {
         let (mut b, mut n) = ([0u16; 520], 520u32);
         let ok = QueryFullProcessImageNameW(h, 0, b.as_mut_ptr(), &mut n) != 0;
         CloseHandle(h);
-        let path = String::from_utf16_lossy(&b[..n as usize]);
-        ok.then(|| path.rsplit('\\').next().unwrap_or("").to_string())
+        ok.then(|| String::from_utf16_lossy(&b[..n as usize]))
     }
+}
+
+/// Ends every process started from the exe at `path`. By path, not by name: `taskkill /im wiztree.exe` also ends the real
+/// WizTree (its 32-bit exe is WizTree.exe), and names are no proof of anything. Returns how many were ended.
+pub fn kill_exe(path: &std::path::Path) -> usize {
+    let want = path.to_string_lossy().to_lowercase();
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else { return 0 };
+    let hits: Vec<u32> = pids(&name).into_iter().filter(|&p| exe_path(p).is_some_and(|e| e.to_lowercase() == want)).collect();
+    hits.iter().for_each(|&p| kill(p));
+    hits.len()
 }
 
 /// Pids of the processes with this exe name (case-insensitive, e.g. `explorer.exe`).
@@ -97,7 +111,7 @@ pub fn cmdline(pid: u32) -> Option<String> {
             if !read(params + 0x70, us.as_mut_ptr().cast(), 16) {
                 return None;
             }
-            let len = u16::from_le_bytes([us[0], us[1]]) as usize;
+            let len = crate::utf16::whole_units(u16::from_le_bytes([us[0], us[1]]) as usize);
             let buf = usize::from_le_bytes(us[8..16].try_into().ok()?);
             let mut w = vec![0u16; len / 2];
             if !read(buf, w.as_mut_ptr().cast(), len) {
@@ -124,7 +138,8 @@ pub fn kill(pid: u32) {
 /// (`/factory ... -Embedding`) are other explorer.exe processes and must stay.
 fn is_shell_cmdline(c: &str) -> bool {
     let mut s = c.trim_end().to_ascii_lowercase();
-    if let Some(r) = s.strip_suffix("/nouaccheck") {
+    // Switches Windows adds to the shell's own start (#512: /LOADSAVEDWINDOWS after a restart).
+    while let Some(r) = ["/nouaccheck", "/loadsavedwindows"].iter().find_map(|f| s.strip_suffix(f)) {
         if !r.ends_with(char::is_whitespace) {
             return false;
         }
@@ -138,8 +153,11 @@ pub fn shell_explorers() -> Vec<u32> {
     pids("explorer.exe").into_iter().filter(|&p| cmdline(p).is_some_and(|c| is_shell_cmdline(&c))).collect()
 }
 
-pub fn kill_shell_explorers() {
-    shell_explorers().into_iter().for_each(kill);
+/// How many shell Explorers were ended.
+pub fn kill_shell_explorers() -> usize {
+    let v = shell_explorers();
+    v.iter().for_each(|&p| kill(p));
+    v.len()
 }
 
 /// Whether this process runs with an elevated (administrator) token.
@@ -161,6 +179,8 @@ pub fn elevated() -> bool {
 /// That token is only for an elevated caller, which must not hand Explorer its admin rights.
 pub fn start_shell_explorer() -> std::io::Result<()> {
     use std::{os::windows::process::CommandExt, process::Command};
+    // rs-shell's stand-in shell (#242) would keep the shell window and stop Explorer from taking the desktop (#498)
+    pids("ShellAppRuntime.exe").into_iter().for_each(kill);
     if elevated() {
         Command::new("runas.exe").args(["/trustlevel:0x20000", r"C:\Windows\explorer.exe"]).creation_flags(0x0800_0000).status().map(|_| ())
     } else {
@@ -177,6 +197,8 @@ mod tests {
         assert!(is_shell_cmdline(r"C:\Windows\explorer.exe"));
         assert!(is_shell_cmdline(r#""C:\Windows\explorer.exe""#));
         assert!(is_shell_cmdline(r#""C:\Windows\EXPLORER.EXE" /NoUACCheck "#));
+        assert!(is_shell_cmdline(r"C:\Windows\explorer.exe /LOADSAVEDWINDOWS"));
+        assert!(is_shell_cmdline(r"C:\Windows\explorer.exe /NoUACCheck /LOADSAVEDWINDOWS"));
         assert!(!is_shell_cmdline(r"C:\Windows\explorer.exe C:\Users"));
         assert!(!is_shell_cmdline(r"C:\Windows\explorer.exe /factory,{5BD95610-9434-43C2-886C-57852CC8A120} -Embedding"));
         assert!(!is_shell_cmdline(r"C:\Windows\explorer.exe ms-settings:"));
@@ -197,6 +219,7 @@ mod tests {
         let mut child = std::process::Command::new("cmd").args(["/c", "ping -n 30 127.0.0.1 >nul"]).spawn().unwrap();
         let kids = super::children(&[std::process::id()]);
         let _ = child.kill();
+        let _ = child.wait();
         assert!(kids.contains(&child.id()), "{kids:?}");
         assert!(super::children(&[]).is_empty());
     }

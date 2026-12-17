@@ -25,6 +25,29 @@ fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
+/// The names of a key's subkeys, read natively (empty when it has none or cannot be opened).
+pub fn subkeys(path: &str) -> Vec<String> {
+    use windows_sys::Win32::System::Registry::*;
+    let Some((root, sub)) = split(path) else { return vec![] };
+    let mut out = vec![];
+    let mut name = [0u16; 256]; // key names are at most 255 characters
+    unsafe {
+        let mut k = std::ptr::null_mut();
+        if RegOpenKeyExW(root, sub.as_ptr(), 0, KEY_READ, &mut k) != 0 {
+            return out;
+        }
+        for i in 0.. {
+            let mut len = name.len() as u32;
+            if RegEnumKeyExW(k, i, name.as_mut_ptr(), &mut len, std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) != 0 {
+                break;
+            }
+            out.push(String::from_utf16_lossy(&name[..len as usize]));
+        }
+        RegCloseKey(k);
+    }
+    out
+}
+
 /// `HKLM\x` -> (HKEY_LOCAL_MACHINE, "x" as UTF-16). None for an unknown root.
 fn split(path: &str) -> Option<(windows_sys::Win32::System::Registry::HKEY, Vec<u16>)> {
     use windows_sys::Win32::System::Registry::*;
@@ -88,7 +111,7 @@ pub fn values(path: &str) -> Vec<(String, u32, Vec<u8>)> {
 /// REG_SZ / REG_EXPAND_SZ data as text (as stored: %VARS% not expanded); None for other types.
 pub fn text(ty: u32, b: &[u8]) -> Option<String> {
     (ty == 1 || ty == 2).then(|| {
-        let u: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let u: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
         String::from_utf16_lossy(&u).trim_end_matches('\0').to_string()
     })
 }
@@ -207,5 +230,7 @@ mod tests {
         assert!(!exists(r"BAD\x", None));
         assert!(get_dword(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentMajorVersionNumber").is_some_and(|v| v >= 10));
         assert_eq!(get_dword(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "ProductName"), None, "REG_SZ is not a DWORD");
+        assert!(subkeys(r"HKLM\SOFTWARE").iter().any(|k| k == "Microsoft"));
+        assert!(subkeys(r"HKLM\SOFTWARE\no-such-key-winrust").is_empty());
     }
 }

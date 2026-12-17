@@ -158,6 +158,66 @@ APPS = {
 }
 
 
+# ---- wintools: one glyph per tool ----
+
+
+def note(c, col):
+    paint(c, mask(rr((300, 236, 724, 778), 60)), col)
+    cut(c, mask(union(*[rr((372, y, x, y + 44), 22) for y, x in ((360, 652), (476, 652), (592, 556))])))
+
+
+def calculator(c, col):
+    paint(c, mask(rr((296, 232, 728, 782), 72)), col)
+    cut(c, mask(union(rr((356, 296, 668, 420), 30), *[rr((x, y, x + 76, y + 76), 24) for x in (356, 474, 592) for y in (482, 606)])))
+
+
+def cubes(c, col):
+    for x, y, k in ((262, 250, 0.3), (532, 250, 0.0), (262, 520, 0.0), (550, 538, 0.15)):
+        paint(c, mask(rr((x, y, x + 230, y + 230), 48)), lighter(col, k) if k else col)
+
+
+def calendar(c, col):
+    paint(c, mask(rr((262, 280, 762, 752), 72)), col)
+    cut(c, mask(rr((262, 400, 762, 428), 0)))
+    cut(c, mask(union(rr((486, 476, 538, 618), 26), rr((486, 648, 538, 700), 26))))
+
+
+def chip(c, col):
+    pins = [rr(b, 20) for v in (384, 492, 600) for b in ((v, 232, v + 40, 320), (v, 704, v + 40, 792), (232, v, 320, v + 40), (704, v, 792, v + 40))]
+    paint(c, mask(union(*pins)), darker(col, 0.3))
+    paint(c, mask(rr((302, 302, 722, 722), 60)), col)
+    cut(c, mask(rr((422, 422, 602, 602), 30)))
+
+
+def drive(c, col):
+    paint(c, mask(rr((240, 330, 784, 520), 54)), darker(col, 0.3))
+    paint(c, mask(rr((240, 556, 784, 746), 54)), col)
+    cut(c, mask(lambda d: [d.ellipse((x - 28, 651 - 28, x + 28, 651 + 28), fill=255) for x in (330, 420)]))
+
+
+def play(c, col):
+    paint(c, mask(lambda d: d.ellipse((244, 244, 780, 780), fill=255)), col)
+    cut(c, mask(lambda d: d.polygon([(436, 376), (660, 512), (436, 648)], fill=255)))
+
+
+def bell(c, col):
+    body = union(rr((340, 300, 684, 650), 170), rr((340, 470, 684, 660), 0), rr((282, 620, 742, 690), 35), rr((484, 244, 540, 320), 28))
+    paint(c, mask(body), col)
+    paint(c, mask(lambda d: d.ellipse((456, 706, 568, 800), fill=255)), darker(col, 0.25))
+
+
+TOOLS = {
+    "notepad": (note, (100, 210, 255)),
+    "calc": (calculator, (255, 159, 10)),
+    "regedit": (cubes, (48, 176, 199)),
+    "events": (calendar, (255, 69, 58)),
+    "devices": (chip, (48, 209, 88)),
+    "disks": (drive, (174, 180, 194)),
+    "player": (play, (255, 55, 95)),
+    "notify": (bell, (255, 214, 10)),
+}
+
+
 def render(glyph, col):
     base, _ = tile()
     layer = Image.new("RGBA", (M, M), (0, 0, 0, 0))
@@ -188,6 +248,13 @@ if __name__ == "__main__":
         img = render(glyph, col)
         write_ico(ROOT / rel / "app.ico", img)
         sheet.paste(img.resize((256, 256), Image.LANCZOS), (256 * i, 0))
+    (ROOT / "plugins/wintools/icons").mkdir(exist_ok=True)
+    tools = Image.new("RGBA", (256 * len(TOOLS), 256), (255, 255, 255, 0))
+    for i, (name, (glyph, col)) in enumerate(TOOLS.items()):
+        img = render(glyph, col)
+        write_ico(ROOT / "plugins/wintools/icons" / f"{name}.ico", img)
+        tools.paste(img.resize((256, 256), Image.LANCZOS), (256 * i, 0))
     if len(sys.argv) > 1:
         sheet.save(sys.argv[1])
+        tools.save(sys.argv[1] + ".tools.png")
     print("wrote", len(APPS), "icons")

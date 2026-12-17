@@ -24,28 +24,6 @@ pub(crate) struct Session {
 
 static SESSION: OnceLock<Result<Session, String>> = OnceLock::new();
 
-/// Base64 of UTF-16LE, as `powershell -EncodedCommand` takes it.
-fn b64(bytes: &[u8]) -> String {
-    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut s = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for c in bytes.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        s.push(T[(n >> 18) as usize & 63] as char);
-        s.push(T[(n >> 12) as usize & 63] as char);
-        s.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        s.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
-    }
-    s
-}
-
-/// Runs a PowerShell script and returns its stdout. Scripts with double quotes in them (`-Filter "Name='…'"`) do not
-/// survive the quoting a Rust `Command` puts around an argument, so `-Command <script>` is not an option for them;
-/// `-EncodedCommand` takes Base64 of the UTF-16LE script and never re-quotes anything.
-fn ps(script: &str) -> Result<String, String> {
-    let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    out("powershell", &["-NoProfile", "-NonInteractive", "-EncodedCommand", &b64(&utf16)])
-}
-
 /// "S-1-5-21-…" of a SID.
 fn sid_text(sid: *mut core::ffi::c_void) -> String {
     let p = sid as *const u8;
@@ -136,7 +114,7 @@ fn shell_sid(session: u32) -> Option<String> {
     const NAMES: [&str; 4] = ["explorer.exe", "topbar.exe", "rust-explorer.exe", "rs-shell.exe"];
     let mut best: Option<(usize, bool, String)> = None; // (rank of the name, same session, SID)
     unsafe {
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS as u32, 0);
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap == INVALID_HANDLE_VALUE {
             return None;
         }
@@ -173,11 +151,11 @@ fn detect() -> Result<Session, String> {
         // The session table first: it is a query about the session, not an enumeration, so it answers even where
         // walking the process list does not (a restricted token, an unreachable WMI, an unknown shell executable).
         let sid = wts_user(session).and_then(|a| name_sid(&a)).or_else(|| shell_sid(session));
-        let token = process_sid(GetCurrentProcessId()).ok_or_else(|| t!("не удалось прочитать SID учётной записи установщика", "could not read the installer's own account SID", ja: "インストーラーのアカウント SID を読み取れませんでした", pt: "não foi possível ler o SID da conta do instalador", zh: "无法读取安装程序自身账户的 SID").to_string())?;
+        let token = process_sid(GetCurrentProcessId()).ok_or_else(|| t!("не удалось прочитать SID учётной записи установщика", "could not read the installer's own account SID", ja: "インストーラーのアカウント SID を読み取れませんでした", pt: "não foi possível ler o SID da conta do instalador", zh: "无法读取安装程序自身账户的 SID", es: "no se pudo leer el SID de la cuenta del propio instalador", de: "Die SID des Installationskontos konnte nicht gelesen werden", fr: "impossible de lire le SID du compte de l’installeur", tr: "Yükleyicinin kendi hesap SID’sini okuyamadı", tw: "無法讀取安裝程式自身帳戶的 SID").to_string())?;
         // Neither way worked: change nothing, since the elevated account may be another admin's (init_soft lets uninstall go on).
-        let sid = sid.ok_or_else(|| t!("не удалось определить пользователя сеанса", "could not determine the signed-in user", ja: "サインイン中のユーザーを特定できませんでした", pt: "não foi possível identificar o usuário conectado", zh: "无法确定登录用户").to_string())?;
+        let sid = sid.ok_or_else(|| t!("не удалось определить пользователя сеанса", "could not determine the signed-in user", ja: "サインイン中のユーザーを特定できませんでした", pt: "não foi possível identificar o usuário conectado", zh: "无法确定登录用户", es: "no se pudo determinar el usuario que inició sesión", de: "Der angemeldete Benutzer konnte nicht ermittelt werden", fr: "impossible de déterminer l’utilisateur connecté", tr: "Oturum açmış kullanıcı belirlenemedi", tw: "無法判斷已登入的使用者").to_string())?;
         if matches!(sid.as_str(), "S-1-5-18" | "S-1-5-19" | "S-1-5-20") {
-            return Err(t!("оболочка сеанса запущена не от обычного пользователя (SYSTEM или служба)", "the session shell does not run as a normal user (SYSTEM or a service)", ja: "セッションのシェルが通常のユーザーとして実行されていません (SYSTEM またはサービス)", pt: "o shell da sessão não roda como um usuário comum (SYSTEM ou um serviço)", zh: "会话外壳未以普通用户身份运行（SYSTEM 或服务）").into());
+            return Err(t!("оболочка сеанса запущена не от обычного пользователя (SYSTEM или служба)", "the session shell does not run as a normal user (SYSTEM or a service)", ja: "セッションのシェルが通常のユーザーとして実行されていません (SYSTEM またはサービス)", pt: "o shell da sessão não roda como um usuário comum (SYSTEM ou um serviço)", zh: "会话外壳未以普通用户身份运行（SYSTEM 或服务）", es: "el shell de la sesión no se ejecuta como un usuario normal (SYSTEM o un servicio)", de: "Die Sitzungs-Shell läuft nicht als normaler Benutzer (SYSTEM oder ein Dienst)", fr: "l’interpréteur de commandes de la session ne s’exécute pas sous un compte utilisateur normal (SYSTEM ou service)", tr: "Oturum kabuğu normal kullanıcı olarak çalışmıyor (SYSTEM veya bir hizmet)", tw: "工作階段殼層並非以一般使用者身分執行（而是 SYSTEM 或服務）").into());
         }
         Ok(Session { other: sid != token, sid })
     }
@@ -197,24 +175,26 @@ pub(crate) fn init() -> Result<&'static Session, String> {
 /// account's own HKCU is used and the failure becomes a warning.
 pub(crate) fn init_soft() {
     if let Err(e) = init() {
-        soft(t!("пользователь сеанса не определён, настройки пользователя убираются у текущей учётной записи", "signed-in user unknown, per-user settings are removed from the current account", ja: "サインイン中のユーザーが不明なため、ユーザーごとの設定は現在のアカウントから削除されます", pt: "usuário conectado desconhecido; as configurações por usuário são removidas da conta atual", zh: "登录用户未知，将从当前账户移除用户设置"), Err(e));
+        soft(t!("пользователь сеанса не определён, настройки пользователя убираются у текущей учётной записи", "signed-in user unknown, per-user settings are removed from the current account", ja: "サインイン中のユーザーが不明なため、ユーザーごとの設定は現在のアカウントから削除されます", pt: "usuário conectado desconhecido; as configurações por usuário são removidas da conta atual", zh: "登录用户未知，将从当前账户移除用户设置", es: "usuario de la sesión desconocido; la configuración por usuario se quita de la cuenta actual", de: "Angemeldeter Benutzer unbekannt, die benutzerbezogenen Einstellungen werden aus dem aktuellen Konto entfernt", fr: "utilisateur connecté inconnu : les paramètres propres à l’utilisateur sont supprimés du compte actuel", tr: "Oturum açmış kullanıcı bilinmiyor; kullanıcıya özel ayarlar mevcut hesaptan kaldırılıyor", tw: "未知的登入使用者，將從目前帳戶移除個別使用者設定"), Err(e));
     }
 }
 
-/// PowerShell: `$u` = the account scheduled tasks are registered for.
-pub(crate) fn task_user() -> String {
-    match env::var(i18n::reg::SID_ENV).ok().filter(|s| i18n::reg::valid_sid(s)) {
-        Some(sid) => format!("$u=(New-Object Security.Principal.SecurityIdentifier '{sid}').Translate([Security.Principal.NTAccount]).Value;"),
-        None => "$u=[Security.Principal.WindowsIdentity]::GetCurrent().Name;".into(),
-    }
+/// The SID scheduled tasks are registered for: the desktop user's (WINRUST_SID), else this process's own.
+pub(crate) fn task_sid() -> String {
+    env::var(i18n::reg::SID_ENV).ok().filter(|s| i18n::reg::valid_sid(s)).or_else(|| process_sid(std::process::id())).unwrap_or_default()
 }
 
 /// PowerShell: `$p` = this shell's CurrentUserCurrentHost profile of the target user (Documents may be redirected: the
 /// User Shell Folders value of that user's hive says where).
 /// Logon task (Limited) for the signed-in user: unlike a HKCU Run value it cannot land in an MSIX package's private registry copy.
 pub(crate) fn logon_task(name: &str, exe: &Path) -> bool {
-    let task = format!("{} Register-ScheduledTask -TaskName {name} -Force -Action (New-ScheduledTaskAction -Execute '{}') -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $u) -Principal (New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Limited) -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)) | Out-Null", task_user(), exe.display());
-    ps(&task).is_ok()
+    user_task(name, exe, "", false, crate::task::When::Logon).is_ok()
+}
+
+/// A task for the desktop user (their interactive token).
+pub(crate) fn user_task(name: &str, exe: &Path, args: &str, highest: bool, when: crate::task::When) -> Result<(), String> {
+    let sid = task_sid();
+    crate::task::Task { name, exe, args, user: Some(&sid), highest, when }.register()
 }
 
 pub(crate) fn profile_path() -> String {

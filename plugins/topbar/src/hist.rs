@@ -57,7 +57,7 @@ pub unsafe fn on_update(bar: HWND) {
     }
 }
 
-unsafe fn set_text(bar: HWND, s: &str) -> bool {
+pub(crate) unsafe fn set_text(bar: HWND, s: &str) -> bool {
     let w: Vec<u16> = s.encode_utf16().chain([0]).collect();
     let g = GlobalAlloc(GMEM_MOVEABLE, w.len() * 2);
     if g.is_null() {
@@ -90,11 +90,11 @@ pub unsafe fn show(bar: HWND, cx: i32) {
     let target = GetForegroundWindow();
     let v = HIST.with_borrow(|v| v.clone());
     if v.is_empty() {
-        let items = vec![crate::fly::MItem::new(winrust_common::t!("Буфер обмена пуст: скопируйте текст", "The clipboard history is empty: copy some text", ja: "クリップボードの履歴は空です。テキストをコピーしてください", pt: "O histórico da área de transferência está vazio: copie um texto", zh: "剪贴板历史为空：请复制一些文本"))];
+        let items = vec![crate::fly::MItem::new(winrust_common::t!("Буфер обмена пуст: скопируйте текст", "The clipboard history is empty: copy some text", ja: "クリップボードの履歴は空です。テキストをコピーしてください", pt: "O histórico da área de transferência está vazio: copie um texto", zh: "剪贴板历史为空：请复制一些文本", es: "El historial del portapapeles está vacío: copia algún texto", de: "Der Zwischenablageverlauf ist leer: Kopieren Sie etwas Text", fr: "L’historique du presse-papiers est vide : copiez du texte", tr: "Pano geçmişi boş: bir şeyler kopyala", tw: "剪貼簿歷程記錄是空的：請複製一些文字"))];
         return crate::fly::menu(cx, None, items, |_| {});
     }
     let mut items: Vec<crate::fly::MItem> = v.iter().map(|s| crate::fly::MItem::new(label(s))).collect();
-    items.push(crate::fly::MItem::new(winrust_common::t!("Очистить всё", "Clear all", ja: "すべてクリア", pt: "Limpar tudo", zh: "全部清除")).sep());
+    items.push(crate::fly::MItem::new(winrust_common::t!("Очистить всё", "Clear all", ja: "すべてクリア", pt: "Limpar tudo", zh: "全部清除", es: "Borrar todo", de: "Alle löschen", fr: "Tout effacer", tr: "Hepsini temizle", tw: "全部清除")).sep());
     let bar = bar as usize;
     crate::fly::menu(cx, None, items, move |i| {
         let Some(s) = v.get(i) else {

@@ -1,23 +1,46 @@
 //! topbar: status (split out of main.rs; shares its items through `super::*`).
 use super::*;
 
+thread_local! {
+    pub(super) static WIRED: Cell<bool> = const { Cell::new(false) }; // the default route is not Wi-Fi: a cable is in use (#555)
+    pub(super) static EP: RefCell<Option<IAudioEndpointVolume>> = const { RefCell::new(None) };
+}
+
+thread_local! {
+    static AUDIO_EN: RefCell<Option<IMMDeviceEnumerator>> = const { RefCell::new(None) }; // created once
+    pub(crate) static OUTPUT_NAME: RefCell<String> = const { RefCell::new(String::new()) };
+    static EP_ID: RefCell<String> = const { RefCell::new(String::new()) }; // id of the device EP belongs to
+}
+
+/// The volume control of the device that plays now. The default device changes after logon (Bluetooth headphones
+/// connect, HDMI audio wakes up): a cached endpoint of the old one keeps answering, so the bar showed and changed the
+/// speakers' volume while the sound came from the headset. The default's id is compared on every call (cheap).
 pub(crate) unsafe fn endpoint() -> Option<IAudioEndpointVolume> {
-    EP.with_borrow_mut(|e| {
-        if e.is_none() {
-            *e = (|| -> windows::core::Result<IAudioEndpointVolume> {
-                let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-                en.GetDefaultAudioEndpoint(eRender, eConsole)?.Activate(CLSCTX_ALL, None)
-            })()
-            .ok();
+    let en = AUDIO_EN.with_borrow_mut(|en| {
+        if en.is_none() {
+            *en = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok();
         }
-        e.clone()
-    })
+        en.clone()
+    })?;
+    let Ok(dev) = en.GetDefaultAudioEndpoint(eRender, eConsole) else {
+        AUDIO_EN.set(None); // audio service restarted: a new enumerator next time
+        EP.set(None);
+        OUTPUT_NAME.set(String::new());
+        return None;
+    };
+    let id = winrust_common::audio::dev_id(&dev)?;
+    if EP_ID.with_borrow(|cur| *cur != id) || EP.with_borrow(Option::is_none) {
+        EP.set(dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok());
+        OUTPUT_NAME.set(winrust_common::audio::dev_name(&dev));
+        EP_ID.set(id);
+    }
+    EP.with_borrow(Clone::clone)
 }
 
 pub(crate) unsafe fn read_volume() {
     let v = endpoint().and_then(|e| Some(((e.GetMasterVolumeLevelScalar().ok()? * 100.0).round() as i32, e.GetMute().ok()?.as_bool())));
     if v.is_none() {
-        EP.set(None); // device changed: look the endpoint up again next time
+        EP.set(None); // device gone: look the endpoint up again next time
     }
     VOL.set(v.unwrap_or((-1, false)));
 }
@@ -25,23 +48,26 @@ pub(crate) unsafe fn read_volume() {
 pub(crate) unsafe fn set_volume(v: i32) {
     if let Some(e) = endpoint() {
         let _ = e.SetMasterVolumeLevelScalar(v.clamp(0, 100) as f32 / 100.0, null());
-        let _ = e.SetMute(false, null());
+        let _ = e.SetMute(v <= 0, null()); // some drivers still play at 0 (#340)
         read_volume();
     }
 }
 
 pub(crate) unsafe fn add_volume(delta: i32) {
     if let Some(e) = endpoint() {
-        let v = (VOL.get().0.max(0) + delta).clamp(0, 100);
+        // from the device itself, not the last poll: it may be up to a second old or from the previous device
+        let now = e.GetMasterVolumeLevelScalar().map(|f| (f * 100.0).round() as i32).unwrap_or(VOL.get().0);
+        let v = (now.max(0) + delta).clamp(0, 100);
         let _ = e.SetMasterVolumeLevelScalar(v as f32 / 100.0, null());
-        let _ = e.SetMute(false, null());
+        let _ = e.SetMute(v == 0, null());
         read_volume();
     }
 }
 
 pub(crate) unsafe fn toggle_mute() {
     if let Some(e) = endpoint() {
-        let _ = e.SetMute(!VOL.get().1, null());
+        let muted = e.GetMute().map(|m| m.as_bool()).unwrap_or(VOL.get().1);
+        let _ = e.SetMute(!muted, null());
         read_volume();
     }
 }
@@ -55,7 +81,7 @@ pub(crate) unsafe fn read_wifi() {
     let mut q = -1;
     if h.is_null() {
         let mut ver = 0u32;
-        if WlanOpenHandle(2, null(), &mut ver, &mut h) != 0 {
+        if !winrust_common::wlan_api() || WlanOpenHandle(2, null(), &mut ver, &mut h) != 0 {
             h = null_mut();
         }
         WLAN.set(h as usize);
@@ -86,31 +112,34 @@ pub(crate) unsafe fn read_wifi() {
     }
     WIFI.set(q);
     // Windows' own verdict (the same one its tray icon shows): a connection without internet is not "online"
-    use windows_sys::Win32::{NetworkManagement::IpHelper::GetNetworkConnectivityHint, Networking::WinSock::{NL_NETWORK_CONNECTIVITY_HINT, NetworkConnectivityLevelHintConstrainedInternetAccess, NetworkConnectivityLevelHintInternetAccess}};
+    use windows_sys::Win32::{Foundation::FARPROC, Networking::WinSock::{NL_NETWORK_CONNECTIVITY_HINT, NetworkConnectivityLevelHintConstrainedInternetAccess, NetworkConnectivityLevelHintInternetAccess}};
+    type Hint = unsafe extern "system" fn(*mut NL_NETWORK_CONNECTIVITY_HINT) -> u32;
+    // looked up at run time: before Windows 10 2004 a static import stops the whole bar from loading (#318)
+    static HINT: std::sync::OnceLock<FARPROC> = std::sync::OnceLock::new();
+    let get = *HINT.get_or_init(|| GetProcAddress(LoadLibraryW(wide("iphlpapi.dll").as_ptr()), c"GetNetworkConnectivityHint".as_ptr().cast()));
     let mut hint: NL_NETWORK_CONNECTIVITY_HINT = zeroed();
     // a failed call (old Windows) counts as online: never show "no internet" on a guess
-    INET.set(GetNetworkConnectivityHint(&mut hint) != 0 || {
+    INET.set(get.is_none_or(|f| std::mem::transmute::<_, Hint>(f)(&mut hint) != 0) || {
         let lvl = hint.ConnectivityLevel;
         lvl == NetworkConnectivityLevelHintInternetAccess || lvl == NetworkConnectivityLevelHintConstrainedInternetAccess
     });
+    WIRED.set(wired_in_use());
 }
 
-/// What the network icon shows.
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Link {
-    Wifi(i32),      // on wifi with internet, signal 0..100
-    NoInternet(i32), // on wifi, but no way out
-    Cable,          // internet over ethernet
-    Offline,        // no connection at all
-}
-
+/// What the network icon shows: the connection in use (see `link`).
 pub(crate) fn net() -> Link {
-    match (WIFI.get(), INET.get()) {
-        (q, true) if q >= 0 => Link::Wifi(q),
-        (q, false) if q >= 0 => Link::NoInternet(q),
-        (_, true) => Link::Cable,
-        _ => Link::Offline,
-    }
+    link(WIFI.get(), INET.get(), WIRED.get())
+}
+
+/// True when the interface that carries the default route is not Wi-Fi: a plugged-in cable outranks a
+/// Wi-Fi adapter that is still connected, like Windows' own tray icon (#555).
+fn wired_in_use() -> bool {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{GetBestInterface, GetIfEntry, IF_TYPE_IEEE80211, MIB_IFROW};
+    let mut idx = 0u32;
+    // no route at all: keep the Wi-Fi reading rather than claim a cable
+    if unsafe { GetBestInterface(0, &mut idx) } != 0 { return false; }
+    let mut row = MIB_IFROW { dwIndex: idx, ..Default::default() };
+    unsafe { GetIfEntry(&mut row) == 0 && row.dwType != IF_TYPE_IEEE80211 }
 }
 
 /// Wi-Fi arcs lit for a signal of `q` percent: 1..3.

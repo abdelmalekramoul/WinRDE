@@ -64,7 +64,7 @@ pub fn monitor_info() -> Option<(usize, usize, String, bool)> {
     let (name, primary) = selected()?;
     let label = selected_path().and_then(|p| friendly_name(&p)).unwrap_or_default();
     // no EDID name (a laptop's own panel often has none): a plain name instead of "\\.\DISPLAY1"
-    let fallback = || if primary && total == 1 { winrust_common::t!("Встроенный экран", "Built-in display", ja: "内蔵ディスプレイ", pt: "Tela integrada", zh: "内置显示器").to_string() } else { winrust_common::tf!("Дисплей {}", "Display {}", ja: "ディスプレイ {}", pt: "Tela {}", zh: "显示器 {}", name_text(&name).trim_start_matches(r"\\.\DISPLAY")) };
+    let fallback = || if primary && total == 1 { winrust_common::t!("Встроенный экран", "Built-in display", ja: "内蔵ディスプレイ", pt: "Tela integrada", zh: "内置显示器", es: "Pantalla integrada", de: "Integrierter Bildschirm", fr: "Écran intégré", tr: "Yerleşik ekran", tw: "內建顯示器").to_string() } else { winrust_common::tf!("Дисплей {}", "Display {}", ja: "ディスプレイ {}", pt: "Tela {}", zh: "显示器 {}", es: "Pantalla {}", de: "Bildschirm {}", fr: "Écran {}", tr: "Ekran {}", tw: "顯示器 {}", name_text(&name).trim_start_matches(r"\\.\DISPLAY")) };
     Some((SEL.get() % total.max(1) + 1, total, if label.is_empty() { fallback() } else { label }, primary))
 }
 
@@ -393,8 +393,8 @@ pub fn scales() -> Option<(Vec<u32>, usize)> {
 pub fn set_scale_index(i: usize) -> bool {
     let Some(p) = selected_path() else { return false };
     let Some((min, _, max)) = dpi_steps(&p) else { return false };
-    let mut s = DpiSet { h: header(-4, size_of::<DpiSet>(), &p, false), rel: (min + i as i32).min(max) };
-    unsafe { DisplayConfigSetDeviceInfo(&mut s.h) == 0 }
+    let s = DpiSet { h: header(-4, size_of::<DpiSet>(), &p, false), rel: (min + i as i32).min(max) };
+    unsafe { DisplayConfigSetDeviceInfo(&s.h) == 0 }
 }
 
 #[repr(C)]
@@ -427,8 +427,8 @@ fn hdr_state(value: u32) -> Option<bool> {
 
 pub fn set_hdr(on: bool) -> bool {
     let Some(p) = selected_path() else { return false };
-    let mut s = ColorSet { h: header(DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE, size_of::<ColorSet>(), &p, true), enable: on as u32 };
-    unsafe { DisplayConfigSetDeviceInfo(&mut s.h) == 0 }
+    let s = ColorSet { h: header(DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE, size_of::<ColorSet>(), &p, true), enable: on as u32 };
+    unsafe { DisplayConfigSetDeviceInfo(&s.h) == 0 }
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ use windows::{
     Win32::System::{
         Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE},
         Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE},
-        Variant::{VARIANT, VT_I4, VT_UI1, VariantClear, VariantToInt32, VariantToStringAlloc},
+        Variant::{VARENUM, VARIANT, VARIANT_NOVALUEPROP, VT_BSTR, VT_EMPTY, VT_I4, VT_I8, VT_NULL, VT_UI1, VT_UI8, VariantChangeType},
         Wmi::{IEnumWbemClassObject, IWbemClassObject, IWbemLocator, IWbemServices, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE, WbemLocator},
     },
     core::{BSTR, HSTRING},
@@ -37,21 +37,41 @@ fn get(o: &IWbemClassObject, prop: &str) -> Option<VARIANT> {
 
 /// One integer property of the first object the query returns.
 pub fn int(ns: &str, wql: &str, prop: &str) -> Option<i32> {
-    let mut v = get(&first(&connect(ns)?, wql)?, prop)?;
-    let r = unsafe { VariantToInt32(&v).ok() };
-    unsafe { let _ = VariantClear(&mut v); }
-    r
+    let value = get(&first(&connect(ns)?, wql)?, prop)?;
+    variant_i32(&value)
+}
+
+fn coerce(value: &VARIANT, to: VARENUM) -> Option<VARIANT> {
+    if matches!(value.vt(), VT_EMPTY | VT_NULL) {
+        return None;
+    }
+    let mut converted = VARIANT::default();
+    unsafe { VariantChangeType(&mut converted, value, VARIANT_NOVALUEPROP, to).ok()?; }
+    Some(converted)
+}
+
+fn variant_i32(value: &VARIANT) -> Option<i32> {
+    if value.vt() == VT_UI8 {
+        return i32::try_from(unsafe { value.Anonymous.Anonymous.Anonymous.ullVal }).ok();
+    }
+    // Coercing directly to VT_I4 can wrap unsigned values of the same width.
+    let converted = coerce(value, VT_I8)?;
+    i32::try_from(unsafe { converted.Anonymous.Anonymous.Anonymous.llVal }).ok()
+}
+
+fn variant_string(value: &VARIANT) -> Option<String> {
+    let converted = coerce(value, VT_BSTR)?;
+    let text = unsafe { String::from_utf16(&converted.Anonymous.Anonymous.Anonymous.bstrVal).ok()? };
+    (!text.is_empty()).then_some(text)
 }
 
 /// One string property of the first object the query returns (None when it is NULL, e.g. no access).
 pub fn string(ns: &str, wql: &str, prop: &str) -> Option<String> {
-    let mut v = get(&first(&connect(ns)?, wql)?, prop)?;
-    let r = unsafe { VariantToStringAlloc(&v).ok().map(|p| { let s = p.to_string().unwrap_or_default(); windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _)); s }) };
-    unsafe { let _ = VariantClear(&mut v); }
-    r.filter(|s| !s.is_empty())
+    let value = get(&first(&connect(ns)?, wql)?, prop)?;
+    variant_string(&value)
 }
 
-fn put(o: &IWbemClassObject, name: &str, vt: windows::Win32::System::Variant::VARENUM, val: i32) -> Option<()> {
+fn put(o: &IWbemClassObject, name: &str, vt: VARENUM, val: i32) -> Option<()> {
     let mut v = VARIANT::default();
     unsafe {
         let inner = &mut *v.Anonymous.Anonymous;
@@ -66,11 +86,7 @@ pub fn set_brightness(level: u8) -> bool {
     (|| unsafe {
         let svc = connect(r"root\WMI")?;
         let inst = first(&svc, "SELECT * FROM WmiMonitorBrightnessMethods")?;
-        let mut path = get(&inst, "__PATH")?;
-        let p = VariantToStringAlloc(&path).ok()?;
-        let path_s = p.to_string().unwrap_or_default();
-        windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _));
-        let _ = VariantClear(&mut path);
+        let path = variant_string(&get(&inst, "__PATH")?)?;
         let mut class = None;
         svc.GetObject(&BSTR::from("WmiMonitorBrightnessMethods"), Default::default(), None, Some(&mut class), None).ok()?;
         let mut sig = None;
@@ -78,13 +94,35 @@ pub fn set_brightness(level: u8) -> bool {
         let args = sig?.SpawnInstance(0).ok()?;
         put(&args, "Timeout", VT_I4, 1)?;
         put(&args, "Brightness", VT_UI1, level as i32)?;
-        svc.ExecMethod(&BSTR::from(path_s), &BSTR::from("WmiSetBrightness"), Default::default(), None, &args, None, None).ok()
+        svc.ExecMethod(&BSTR::from(path), &BSTR::from("WmiSetBrightness"), Default::default(), None, &args, None, None).ok()
     })()
     .is_some()
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn converts_numeric_wmi_properties() {
+        use super::{VARIANT, variant_i32};
+
+        assert_eq!(variant_i32(&VARIANT::from(64_u8)), Some(64));
+        assert_eq!(variant_i32(&VARIANT::from(8_u32)), Some(8));
+        assert_eq!(variant_i32(&VARIANT::from(i32::MIN)), Some(i32::MIN));
+        assert_eq!(variant_i32(&VARIANT::from(u32::MAX)), None);
+        assert_eq!(variant_i32(&VARIANT::from(u64::MAX)), None);
+        assert_eq!(variant_i32(&VARIANT::default()), None);
+    }
+
+    #[test]
+    fn converts_wmi_text_and_preserves_missing_values() {
+        use super::{VARIANT, variant_string};
+
+        let command_line = r#""C:\Program Files\WinRust\topbar.exe" --name=écran"#;
+        assert_eq!(variant_string(&VARIANT::from(command_line)).as_deref(), Some(command_line));
+        assert_eq!(variant_string(&VARIANT::from("")), None);
+        assert_eq!(variant_string(&VARIANT::default()), None);
+    }
+
     #[test]
     fn reads_live_wmi() {
         assert!(super::int(r"root\cimv2", "SELECT NumberOfLogicalProcessors FROM Win32_ComputerSystem", "NumberOfLogicalProcessors").unwrap() > 0);

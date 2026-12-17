@@ -8,7 +8,7 @@ use windows_sys::Win32::{
     Foundation::{HWND, LPARAM},
     UI::{
         Input::KeyboardAndMouse::keybd_event,
-        WindowsAndMessaging::{EnumWindows, FindWindowExW, GetShellWindow, GetWindow, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow},
+        WindowsAndMessaging::{EnumChildWindows, EnumWindows, FindWindowExW, GA_ROOT, GetAncestor, GetClassNameW, GetDesktopWindow, GetShellWindow, GetWindow, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow},
     },
 };
 
@@ -30,7 +30,7 @@ fn shell_pid() -> Option<u32> {
     (!h.is_null()).then(|| pid_of(h))
 }
 
-fn explorer_shell() -> bool {
+pub fn explorer_shell() -> bool {
     shell_pid().is_some_and(|p| proc::list().iter().any(|(i, n)| *i == p && n.eq_ignore_ascii_case("explorer.exe")))
 }
 
@@ -50,29 +50,50 @@ fn explorer_tray() -> bool {
     }
 }
 
+/// A Settings process's CoreWindow and the top-level frame that shows it. Older builds make the CoreWindow a top-level
+/// window owned by the ApplicationFrameWindow; newer ones (26300) make it a child of that frame, so a search of the
+/// top-level windows found nothing: Settings opened behind the other windows and the next Win+I ended it as "not showing".
+fn settings_window(pid: u32) -> Option<(HWND, HWND)> {
+    unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> i32 {
+        let d = unsafe { &mut *(l as *mut (u32, HWND)) };
+        if pid_of(h) != d.0 {
+            return 1;
+        }
+        let mut buf = [0u16; 64];
+        let n = unsafe { GetClassNameW(h, buf.as_mut_ptr(), buf.len() as i32) } as usize;
+        if String::from_utf16_lossy(&buf[..n]) == "Windows.UI.Core.CoreWindow" {
+            d.1 = h;
+            return 0;
+        }
+        1
+    }
+    let mut d: (u32, HWND) = (pid, std::ptr::null_mut());
+    // from the desktop window down: every top-level window and, recursively, their children
+    unsafe { EnumChildWindows(GetDesktopWindow(), Some(cb), &mut d as *mut _ as LPARAM) };
+    let core = d.1;
+    if core.is_null() {
+        return None;
+    }
+    let root = unsafe { GetAncestor(core, GA_ROOT) };
+    let frame = if !root.is_null() && root != core {
+        root // newer builds: the frame is the CoreWindow's parent
+    } else {
+        let o = unsafe { GetWindow(core, 4) }; // GW_OWNER: the frame on older builds
+        if o.is_null() { core } else { o }
+    };
+    Some((core, frame))
+}
+
 /// A fullscreen game keeps the screen: Settings opens behind it unless it is brought to the front.
 fn raise() {
-    let Some(sp) = proc::pids(SETTINGS).first().copied() else { return };
-    let cls = w("Windows.UI.Core.CoreWindow");
-    let mut c = std::ptr::null_mut();
-    loop {
-        c = unsafe { FindWindowExW(std::ptr::null_mut(), c, cls.as_ptr(), std::ptr::null()) };
-        if c.is_null() {
-            return;
+    let Some((_, frame)) = proc::pids(SETTINGS).into_iter().find_map(settings_window) else { return };
+    unsafe {
+        keybd_event(0x12, 0, 0, 0); // an Alt tap lets SetForegroundWindow through
+        keybd_event(0x12, 0, 2, 0);
+        if IsIconic(frame) != 0 {
+            ShowWindow(frame, 9); // SW_RESTORE, only when minimized: a maximized window stays maximized
         }
-        if pid_of(c) == sp {
-            unsafe {
-                let mut o = GetWindow(c, 4); // GW_OWNER
-                if o.is_null() {
-                    o = c;
-                }
-                keybd_event(0x12, 0, 0, 0); // an Alt tap lets SetForegroundWindow through
-                keybd_event(0x12, 0, 2, 0);
-                ShowWindow(o, 9); // SW_RESTORE
-                SetForegroundWindow(o);
-            }
-            return;
-        }
+        SetForegroundWindow(frame);
     }
 }
 
@@ -97,22 +118,10 @@ fn seen(h: HWND) -> bool {
     unsafe { IsWindowVisible(h) != 0 && (IsIconic(h) != 0 || DwmGetWindowAttribute(h, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as _, 4) != 0 || cloaked == 0) }
 }
 
-/// Whether a Settings process shows a window: its CoreWindow, or the frame that owns it.
+/// Whether a Settings process shows a window. A child CoreWindow is judged by its frame only: the cloak is on the frame,
+/// and asking a child window for it fails, which `seen` would take as "not cloaked".
 fn showing(pid: u32) -> bool {
-    let cls = w("Windows.UI.Core.CoreWindow");
-    let mut c = std::ptr::null_mut();
-    loop {
-        c = unsafe { FindWindowExW(std::ptr::null_mut(), c, cls.as_ptr(), std::ptr::null()) };
-        if c.is_null() {
-            return false;
-        }
-        if pid_of(c) == pid {
-            let o = unsafe { GetWindow(c, 4) }; // GW_OWNER: the ApplicationFrameWindow
-            if seen(c) || (!o.is_null() && seen(o)) {
-                return true;
-            }
-        }
-    }
+    settings_window(pid).is_some_and(|(core, frame)| if frame == core { seen(core) } else { seen(frame) || (unsafe { GetAncestor(core, GA_ROOT) } == core && seen(core)) })
 }
 
 /// A Settings process that is no use: hung (opened before the shell was ready), or closed but kept alive suspended with
@@ -147,7 +156,7 @@ fn wait(n: u32, mut done: impl FnMut() -> bool) {
 /// Marks this session's autostart as done, the way Explorer did itself on older builds: an Explorer started as the shell
 /// runs the Run keys and the Startup folder again otherwise (a second Chrome window each time Settings opened). The keys
 /// are volatile: they go with the session.
-fn mark_autostart_done() {
+pub fn mark_autostart_done() {
     use windows_sys::Win32::System::{Registry::*, RemoteDesktop::ProcessIdToSessionId};
     let mut sid = 0u32;
     unsafe { ProcessIdToSessionId(std::process::id(), &mut sid) };
@@ -158,6 +167,48 @@ fn mark_autostart_done() {
             unsafe { RegCloseKey(h) };
         }
     }
+}
+
+/// After WinRust's shell parts are gone: makes sure Explorer is the shell with its taskbar. An explorer.exe started while
+/// our desktop (a Progman window) was up stays a plain folder host, and the user was left with no taskbar (#324).
+pub fn ensure_explorer_shell() {
+    let up = || explorer_shell() && explorer_tray();
+    wait(30, up);
+    if up() {
+        return;
+    }
+    proc::kill_shell_explorers();
+    mark_autostart_done();
+    let _ = proc::start_shell_explorer();
+    wait(200, up);
+}
+
+/// Whether Windows starts Explorer as this user's shell (HKCU Winlogon\Shell overrides HKLM; rs-shell's user mode sets it).
+fn explorer_is_configured_shell() -> bool {
+    const WL: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
+    let shell = crate::reg::get_text(&format!(r"HKCU\{WL}"), "Shell").or_else(|| crate::reg::get_text(&format!(r"HKLM\{WL}"), "Shell"));
+    shell.is_none_or(|s| s.trim().is_empty() || s.to_ascii_lowercase().trim_matches('"').ends_with("explorer.exe"))
+}
+
+/// At sign-in Explorer and WinRust start together, and Explorer becomes the shell only if no other desktop (Progman) or
+/// taskbar (Shell_TrayWnd) is there yet: with the bar or the rust-explorer desktop up first, the session had no shell
+/// Explorer at all, and so no Settings (Win+I did nothing or left the desktop black). While Explorer is meant to stay the
+/// shell (ReplaceExplorer off), our windows wait for it. Returns at once in every other case, gives up when no explorer.exe
+/// has appeared within 10 s (it is not coming) and after `max` in any case. True when Explorer is the shell.
+pub fn wait_for_explorer(max: Duration) -> bool {
+    let up = || explorer_shell() && explorer_tray();
+    if up() || crate::reg::get_dword(r"HKCU\Software\rs-shell", "ReplaceExplorer") == Some(1) || !explorer_is_configured_shell() {
+        return up();
+    }
+    let t = std::time::Instant::now();
+    while !up() {
+        let e = t.elapsed();
+        if e >= max || (e >= Duration::from_secs(10) && proc::pids("explorer.exe").is_empty()) {
+            return false;
+        }
+        sleep(Duration::from_millis(250));
+    }
+    true
 }
 
 fn has_desktop(p: u32) -> bool {
@@ -199,10 +250,13 @@ fn run(uri: &str) {
         started = true;
     }
     // through explorer.exe: the page opens with the user's normal token even when this process is elevated
-    for _ in 0..2 {
+    // Explorer that never became the shell would take the address for a folder and show a file window (#328)
+    for _ in 0..if explorer_shell() { 2 } else { 0 } {
         let _ = Command::new(r"C:\Windows\explorer.exe").arg(uri).status();
         wait(80, || !proc::pids(SETTINGS).is_empty());
-        sleep(Duration::from_secs(1));
+        // a cold start takes several seconds to make its window: raise it once it is there, not at a fixed moment
+        wait(100, || proc::pids(SETTINGS).into_iter().any(showing));
+        sleep(Duration::from_millis(300));
         raise();
         sleep(Duration::from_secs(3));
         raise();
@@ -274,8 +328,20 @@ pub fn open(uri: &str) {
             return;
         }
     }
+    // run() ends the desktop, so the desktop cannot run it itself: it died half way, with a black screen left (#412)
+    if has_desktop(std::process::id()) {
+        if let Ok(me) = std::env::current_exe() {
+            let _ = Command::new(me).args(["--settings", uri]).stdin(Stdio::null()).spawn();
+            return;
+        }
+    }
     let uri = uri.to_string();
     std::thread::spawn(move || run(&uri)); // shortcut: dies with the host process, which is long-lived (reshell, topbar)
+}
+
+/// `rust-explorer --settings <address>`: the desktop's helper, lives until Settings is closed.
+pub fn open_and_wait(uri: &str) {
+    run(uri);
 }
 
 #[cfg(test)]

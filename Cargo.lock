@@ -455,11 +455,12 @@ dependencies = [
 
 [[package]]
 name = "plugin-launcher"
-version = "0.7.2"
+version = "0.8.4"
 dependencies = [
  "ed25519-dalek",
  "embed-resource",
  "sha2",
+ "windows",
  "windows-sys",
  "winrust-common",
 ]
@@ -517,7 +518,6 @@ version = "0.1.0"
 dependencies = [
  "embed-resource",
  "windows-sys",
- "winrust-common",
 ]
 
 [[package]]
@@ -569,7 +569,6 @@ version = "0.1.0"
 dependencies = [
  "embed-resource",
  "windows",
- "windows-core",
  "windows-sys",
  "winrust-common",
 ]
@@ -1057,6 +1056,8 @@ dependencies = [
 name = "winrust-common"
 version = "0.1.0"
 dependencies = [
+ "windows",
+ "windows-core",
  "windows-sys",
 ]
 
@@ -1066,6 +1067,16 @@ version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.2.17",
+]
+
+[[package]]
+name = "wintools"
+version = "0.1.0"
+dependencies = [
+ "embed-resource",
+ "windows",
+ "windows-sys",
+ "winrust-common",
 ]
 
 [[package]]

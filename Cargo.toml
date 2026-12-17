@@ -1,6 +1,6 @@
 [package]
 name = "plugin-launcher"
-version = "0.7.2"
+version = "0.8.4"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
@@ -14,11 +14,23 @@ name = "install-selection"
 path = "src/selection.rs"
 
 [[test]]
+name = "install-task"
+path = "src/task.rs"
+
+[[test]]
+name = "install-preview"
+path = "src/cli/preview.rs"
+
+[[test]]
 name = "update-manifest"
 path = "src/update/manifest.rs"
 [[test]]
 name = "update-swap"
 path = "src/update/swap.rs"
+
+[[test]]
+name = "install-put"
+path = "src/install/put.rs"
 
 [[test]]
 name = "explorer-folder-backups"
@@ -28,6 +40,7 @@ path = "src/install/explorer/folder_backup.rs"
 winrust-common = { path = "common" }
 ed25519-dalek = "2.1.1" # signed update manifests (src/update)
 sha2 = "0.10.8"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_System_TaskScheduler", "Win32_System_Variant"] } # src/task.rs: scheduled tasks without PowerShell
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_GdiPlus", "Win32_Security", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Services", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
@@ -49,6 +62,7 @@ members = [
     "plugins/purge",
     "plugins/rust-settings",
     "plugins/rust-shortcuts",
+    "plugins/wintools",
     "tools/winrust-sign",
 ]
 # Stay separate projects with their own target\ and Cargo.lock, because they need panic = "unwind" (the profile below is
@@ -72,3 +86,30 @@ path = "src/install/explorer/dword_snapshot.rs"
 [[test]]
 name = "explorer-service-state"
 path = "src/install/explorer/service_state.rs"
+
+[workspace.lints.clippy]
+# Handles are raw pointers everywhere in this WinAPI code; the rest are layout taste, not bugs.
+not_unsafe_ptr_arg_deref = "allow"
+collapsible_if = "allow"
+collapsible_match = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+large_enum_variant = "allow"
+needless_range_loop = "allow"
+upper_case_acronyms = "allow"
+ptr_arg = "allow"
+missing_transmute_annotations = "allow"
+field_reassign_with_default = "allow"
+manual_c_str_literals = "allow"
+tabs_in_doc_comments = "allow"
+doc_lazy_continuation = "allow"
+unnecessary_fold = "allow"
+filter_map_bool_then = "allow"
+chunks_exact_to_as_chunks = "allow"
+manual_checked_ops = "allow"
+if_same_then_else = "allow"
+vec_box = "allow"
+unnecessary_sort_by = "allow"
+
+[lints]
+workspace = true

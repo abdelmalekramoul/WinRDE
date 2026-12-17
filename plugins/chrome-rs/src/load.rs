@@ -60,7 +60,7 @@ fn record(method: &str, url: &str, r: &Resp) {
 
 /// In-memory HTTP cache for GET responses that arrived without redirects: fresh by `max-age`/`Expires`, otherwise revalidated with ETag / Last-Modified.
 /// shortcut: memory only (64 MB cap, wiped when full), no `Vary`, no heuristic freshness; persist to disk if cold starts matter.
-struct Cached { resp: Resp, fresh_until: std::time::Instant, etag: Option<String>, modified: Option<String>, size: usize }
+struct Cached { resp: Resp, fresh_until: std::time::Instant, etag: Option<String>, modified: Option<String> }
 static CACHE: std::sync::LazyLock<std::sync::Mutex<(HashMap<String, Cached>, usize)>> = std::sync::LazyLock::new(Default::default);
 const CACHE_CAP: usize = 64 << 20;
 
@@ -78,7 +78,7 @@ fn cache_store(url: &str, r: &Resp, cc: &str, etag: Option<String>, modified: Op
     let Ok(mut c) = CACHE.lock() else { return };
     if c.1 + size > CACHE_CAP { c.0.clear(); c.1 = 0; }
     c.1 += size;
-    c.0.insert(url.to_string(), Cached { resp: r.clone(), fresh_until: std::time::Instant::now() + Duration::from_secs(age), etag, modified, size });
+    c.0.insert(url.to_string(), Cached { resp: r.clone(), fresh_until: std::time::Instant::now() + Duration::from_secs(age), etag, modified });
 }
 
 fn agent(secs: u64) -> ureq::Agent {
@@ -101,11 +101,16 @@ fn request(agent: &ureq::Agent, url: &str, post: Option<&str>, limit: u64, page:
 
 /// Any HTTP method; `body` = (text, content-type). 301-303 redirects turn into GET, 307/308 keep method and body.
 fn request_with(agent: &ureq::Agent, url: &str, method: &str, body: Option<(&str, &str)>, limit: u64, page: Option<&str>) -> Result<Resp, String> {
-    if let Some(r) = local(url, limit, page) { return r; }
+    request_with_policy(agent, url, method, body, limit, page, false, true)
+}
+
+fn request_with_policy(agent: &ureq::Agent, url: &str, method: &str, body: Option<(&str, &str)>, limit: u64, page: Option<&str>, same_origin_only: bool, use_cache: bool) -> Result<Resp, String> {
+    let local_page = page.map(|p| if same_origin_only { store::split_url(p).map_or(p, |u| u.1) } else { p });
+    if let Some(r) = local(url, limit, local_page) { return r; }
     if let Some(r) = archived(method, url) { return r; }
     let first_url = url.to_string();
     let mut validators: Option<(Option<String>, Option<String>)> = None;
-    if method.eq_ignore_ascii_case("GET") {
+    if use_cache && method.eq_ignore_ascii_case("GET") {
         if let Ok(c) = CACHE.lock() {
             if let Some(e) = c.0.get(&first_url) {
                 if e.fresh_until > std::time::Instant::now() { return Ok(e.resp.clone()); }
@@ -117,7 +122,7 @@ fn request_with(agent: &ureq::Agent, url: &str, method: &str, body: Option<(&str
     let asked = method.clone();
     for _ in 0..10 {
         let host = store::split_url(&url).map_or("", |u| u.1).to_string();
-        let jar = page.is_none_or(|p| store::same_site(p, &host));
+        let jar = page.is_none_or(|p| if same_origin_only { store::origin_of(p) == store::origin_of(&url) } else { store::same_site(p, &host) });
         let ck = if jar { store::cookie_header(&url, true) } else { String::new() };
         let sent = match (method.as_str(), body) {
             ("POST" | "PUT" | "PATCH", b) => {
@@ -165,7 +170,7 @@ fn request_with(agent: &ureq::Agent, url: &str, method: &str, body: Option<(&str
         let r = Resp { url, status, mime, charset, bytes, acao };
         if asked == "GET" {
             record(&asked, &first_url, &r);
-            if r.url == first_url { cache_store(&first_url, &r, &cc, etag, modified); }
+            if use_cache && r.url == first_url { cache_store(&first_url, &r, &cc, etag, modified); }
         }
         return Ok(r);
     }
@@ -329,14 +334,15 @@ fn decode_text(r: &Resp) -> String {
 
 /// Synchronous request for page scripts (fetch/XHR): (status, body, content-type); None on network failure, non-text or a CORS block.
 /// Cross-origin requests follow a simplified CORS: only GET/HEAD/POST with a simple content type are sent (no preflight support),
-/// and the script only sees the response when `Access-Control-Allow-Origin` is `*` or the page's origin.
+/// credentials and the shared HTTP cache are disabled, and the script only sees responses approved by `Access-Control-Allow-Origin`.
 pub fn fetch_req(url: &str, page_url: &str, method: &str, body: &str, ctype: &str) -> Option<(u16, String, String)> {
     let page_origin = store::origin_of(page_url);
     let cross = store::origin_of(url) != page_origin;
     let simple_type = ctype.is_empty() || ["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"].iter().any(|t| ctype.to_ascii_lowercase().starts_with(t));
     if cross && !(matches!(method, "GET" | "HEAD") || method == "POST" && simple_type) { return None; }
-    let host = store::split_url(page_url).map_or("", |u| u.1);
-    let r = request_with(&agent(6), url, method, Some((body, ctype)), 1_000_000, Some(host)).ok()?;
+    let r = request_with_policy(&agent(6), url, method, Some((body, ctype)), 1_000_000, Some(page_url), true, false).ok()?;
+    // a same-origin address can redirect elsewhere: what counts is where the answer came from
+    let cross = cross || store::origin_of(&r.url) != page_origin;
     if cross && !r.acao.as_deref().is_some_and(|a| a == "*" || a == page_origin) { return None; }
     Some((r.status, decode_text(&r), r.mime.clone()))
 }
@@ -426,7 +432,7 @@ fn img_url(dom: &Dom, i: usize) -> Option<String> {
     if parent != 0 && dom.nodes[parent].tag == "picture" {
         for &k in &dom.nodes[parent].kids {
             if k == i { break; }
-            if dom.nodes[k].tag != "source" || !usable(dom.attr(k, "type").unwrap_or_default()) || !dom.attr(k, "media").is_none_or(|m| media_matches(&m)) { continue; }
+            if dom.nodes[k].tag != "source" || !usable(dom.attr(k, "type").unwrap_or_default()) || !dom.attr(k, "media").is_none_or(media_matches) { continue; }
             if let Some(u) = dom.attr(k, "srcset").or_else(|| dom.attr(k, "data-srcset")).and_then(pick_srcset) { return Some(u); }
         }
     }
@@ -615,7 +621,7 @@ mod tests {
                 let (resp_head, resp_body) = if first.contains("/login") {
                     ("HTTP/1.1 302 Found\r\nLocation: /home\r\nSet-Cookie: sid=abc; Path=/; HttpOnly".to_string(), String::new())
                 } else if first.contains("/home") {
-                    ("HTTP/1.1 200 OK\r\nContent-Type: text/html".to_string(), if head.to_ascii_lowercase().contains("cookie: sid=abc") { "welcome".into() } else { "anon".into() })
+                    ("HTTP/1.1 200 OK\r\nContent-Type: text/html".to_string(), if head.to_ascii_lowercase().lines().any(|l| l.starts_with("cookie:") && l.contains("sid=abc")) { "welcome".into() } else { "anon".into() })
                 } else {
                     let ct = head.to_ascii_lowercase().lines().find_map(|l| l.strip_prefix("content-type: ").map(String::from)).unwrap_or_default();
                     ("HTTP/1.1 200 OK\r\nContent-Type: text/plain".to_string(), format!("{} {} {}", first.split(' ').next().unwrap_or(""), ct, body))
@@ -654,6 +660,75 @@ mod tests {
         assert!(fetch_req(&format!("{base}/open"), other, "PUT", "x", "application/json").is_none(), "needs a preflight we cannot do");
         assert!(fetch_req(&format!("{base}/open"), other, "POST", "{}", "application/json").is_none());
         assert!(fetch_req(&format!("{base}/closed"), &format!("{base}/p"), "GET", "", "").is_some(), "same origin needs no CORS header");
+    }
+
+    #[test]
+    fn cross_origin_fetch_does_not_send_cookies_even_with_wildcard_cors() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+        let page = format!("http://127.0.0.1:{}/", l.local_addr().unwrap().port().wrapping_add(1));
+        store::set_cookie(&page, "rs_cross_origin_test=secret; Path=/", false);
+        let server = std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let mut b = [0u8; 2048];
+            let n = c.read(&mut b).unwrap_or(0);
+            let req = String::from_utf8_lossy(&b[..n]).to_string();
+            let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+            req
+        });
+
+        assert!(fetch_req(&format!("{target}/private"), &page, "GET", "", "").is_some());
+        let req = server.join().unwrap();
+        assert!(!req.lines().any(|line| line.to_ascii_lowercase().starts_with("cookie:")), "cross-origin fetch leaked a cookie: {req}");
+    }
+
+    #[test]
+    fn a_redirect_to_another_origin_still_needs_cors() {
+        use std::io::{Read, Write};
+        let serve = |reply: String| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+            std::thread::spawn(move || {
+                let (mut c, _) = l.accept().unwrap();
+                let _ = c.read(&mut [0u8; 2048]);
+                let _ = c.write_all(reply.as_bytes());
+            });
+            base
+        };
+        let other = serve("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsecret".into());
+        let own = serve(format!("HTTP/1.1 302 Found\r\nLocation: {other}/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+        assert!(fetch_req(&format!("{own}/go"), &format!("{own}/p"), "GET", "", "").is_none());
+    }
+
+    #[test]
+    fn cross_origin_fetch_does_not_reuse_a_cached_response() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.set_nonblocking(true).unwrap();
+        let url = format!("http://127.0.0.1:{}/cached", l.local_addr().unwrap().port());
+        cache_store(&url, &Resp { url: url.clone(), status: 200, mime: "text/plain".into(), charset: None, bytes: b"private".to_vec(), acao: Some("*".into()) }, "max-age=60", None, None);
+        let server = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let (mut c, _) = loop {
+                match l.accept() {
+                    Ok(c) => break c,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+                    Err(e) => panic!("request was not sent: {e}"),
+                }
+            };
+            c.set_nonblocking(false).unwrap();
+            let mut b = [0u8; 2048];
+            let n = c.read(&mut b).unwrap_or(0);
+            let req = String::from_utf8_lossy(&b[..n]).to_string();
+            let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nContent-Length: 6\r\nConnection: close\r\n\r\npublic");
+            req
+        });
+
+        let response = fetch_req(&url, "http://evil.test/", "GET", "", "");
+        let req = server.join().unwrap();
+        assert_eq!(response.map(|(_, body, _)| body), Some("public".into()), "request: {req}");
+        assert!(!req.lines().any(|line| line.to_ascii_lowercase().starts_with("cookie:")), "cross-origin fetch sent a cookie: {req}");
     }
 
     #[test]

@@ -44,6 +44,15 @@ impl Action {
     }
 }
 
+/// Hibernation is switched on (`powercfg /h on`) and the PC can do it. Windows' own menus leave Hibernate out otherwise:
+/// `shutdown /h` then fails without a word, and the menu item looked dead (#458).
+pub fn can_hibernate() -> bool {
+    use windows_sys::Win32::System::Power::{GetPwrCapabilities, SYSTEM_POWER_CAPABILITIES};
+    let mut c: SYSTEM_POWER_CAPABILITIES = unsafe { std::mem::zeroed() };
+    let ok = unsafe { GetPwrCapabilities(&mut c) };
+    ok && c.SystemS4 && c.HiberFilePresent
+}
+
 /// Sleep (S3 / modern standby), never hibernate. SetSuspendState needs the shutdown privilege switched on in our token.
 /// Not `rundll32 powrprof.dll,SetSuspendState`: rundll32 passes garbage arguments and the PC hibernates instead.
 pub fn sleep_now() {
