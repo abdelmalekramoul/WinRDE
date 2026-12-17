@@ -594,19 +594,34 @@ mod sh {
         }
     }
 
+    const CMIC_MASK_ASYNCOK: u32 = 0x0010_0000;
+    const QUERY_TIMEOUT_MS: u64 = 4_000;
+
+    #[derive(Clone)]
     enum MenuMessages {
         Native(IContextMenu2),
         Themed(IContextMenu3),
     }
 
     thread_local! { static MENU_MESSAGES: RefCell<Option<MenuMessages>> = const { RefCell::new(None) }; }
+    static SHELL_MENU_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static MENU_HOST_REG: std::sync::Once = std::sync::Once::new();
+
+    struct MenuMessagesGuard;
+    impl MenuMessagesGuard {
+        fn set(msg: Option<MenuMessages>) -> Self { MENU_MESSAGES.set(msg); Self }
+    }
+    impl Drop for MenuMessagesGuard {
+        fn drop(&mut self) { MENU_MESSAGES.set(None); }
+    }
 
     /// Forward popup initialization and drawing back to the Shell, including dynamic submenus.
-    /// The opt-in palette also needs the V3 result for native menu mnemonics.
+    /// Clones the COM interface out of TLS before invoking it so nested Shell callbacks cannot re-enter RefCell.
     pub fn menu_msg(m: u32, wp: usize, lp: isize) -> Option<isize> {
         let handled = if matches!(m, super::WM_DRAWITEM | super::WM_MEASUREITEM) { 1 } else { 0 };
-        MENU_MESSAGES.with_borrow(|c| unsafe {
-            match c.as_ref()? {
+        let active = MENU_MESSAGES.with_borrow(|c| c.clone())?;
+        unsafe {
+            match active {
                 MenuMessages::Themed(cm) => {
                     let mut result = LRESULT(handled);
                     cm.HandleMenuMsg2(m, WPARAM(wp), LPARAM(lp), Some(&mut result)).ok()?;
@@ -615,47 +630,59 @@ mod sh {
                 MenuMessages::Native(cm) if m != super::WM_MENUCHAR => cm.HandleMenuMsg(m, WPARAM(wp), LPARAM(lp)).ok().map(|_| handled),
                 _ => None,
             }
-        })
+        }
     }
 
-    /// The real shell context menu for `paths`, so 7-Zip/Git/etc. entries show up. `extra` = our own items on top
-    /// (ids above the shell's range); returns the one picked, None when the shell handled the pick or nothing was picked.
-    /// The name Windows shows for its own "Send to > Compressed (zipped) folder": the stem of the .ZFSendToTarget file in SendTo.
+    /// Localized display name of Windows' "Send to > Compressed (zipped) folder", cached once to avoid per-click disk I/O.
     pub(crate) fn system_zip_name() -> Option<String> {
-        let dir = PathBuf::from(std::env::var_os("APPDATA")?).join(r"Microsoft\Windows\SendTo");
-        let f = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ZFSendToTarget")))?;
-        f.file_stem().map(|s| s.to_string_lossy().into_owned())
-    }
-
-    /// Takes Windows' own zip entry out of the menu: our "Compress to ZIP" is the one. (Menus of other zip tools, 7-Zip etc., stay.)
-    unsafe fn hide_system_zip(cm: &IContextMenu, menu: HMENU) {
-        use windows::Win32::UI::WindowsAndMessaging::{DeleteMenu, GetMenuItemCount, GetMenuStringW, GetSubMenu, MF_BYPOSITION};
-        let Some(name) = system_zip_name() else { return };
-        // WM_INITMENUPOPUP: the Send to submenu fills itself only when it is opened
-        if let Ok(c2) = cm.cast::<IContextMenu2>() { let _ = unsafe { c2.HandleMenuMsg(0x0117, WPARAM(menu.0 as usize), LPARAM(0)) }; }
-        unsafe fn strip(m: HMENU, name: &str) { unsafe {
-            for i in (0..GetMenuItemCount(Some(m)).max(0)).rev() {
-                let mut b = [0u16; 256];
-                let n = GetMenuStringW(m, i as u32, Some(&mut b), MF_BYPOSITION);
-                if String::from_utf16_lossy(&b[..n.max(0) as usize]).replace('&', "").eq_ignore_ascii_case(name) {
-                    let _ = DeleteMenu(m, i as u32, MF_BYPOSITION);
-                    continue;
-                }
-                let sub = GetSubMenu(m, i);
-                if !sub.is_invalid() { strip(sub, name); }
+        static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        NAME.get_or_init(|| {
+            let dir = PathBuf::from(std::env::var_os("APPDATA")?).join(r"Microsoft\Windows\SendTo");
+            let f = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path())
+                .find(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ZFSendToTarget")))?;
+            let mut fi: super::SHFILEINFOW = unsafe { std::mem::zeroed() };
+            let ok = unsafe { super::SHGetFileInfoW(wide(&f).as_ptr(), 0, &mut fi, size_of::<super::SHFILEINFOW>() as u32, super::SHGFI_DISPLAYNAME) };
+            if ok != 0 {
+                let end = fi.szDisplayName.iter().position(|&c| c == 0).unwrap_or(fi.szDisplayName.len());
+                let s = String::from_utf16_lossy(&fi.szDisplayName[..end]);
+                if !s.is_empty() { return Some(s); }
             }
-        } }
-        unsafe { strip(menu, &name) };
+            f.file_stem().map(|s| s.to_string_lossy().into_owned())
+        }).clone()
     }
 
-    /// Replace the Shell's Home pin verbs without changing its other command IDs.
+    /// Strips matching Windows "Compressed (zipped) folder" rows from a single populated menu level without expanding submenus.
+    pub(crate) unsafe fn strip_system_zip(menu: HMENU) {
+        let Some(name) = system_zip_name() else { return };
+        unsafe { strip_menu_name(menu, &name); }
+    }
+
+    unsafe fn strip_menu_name(menu: HMENU, name: &str) {
+        use windows::Win32::UI::WindowsAndMessaging::{DeleteMenu, GetMenuItemCount, GetMenuStringW, MF_BYPOSITION};
+        unsafe {
+            for i in (0..GetMenuItemCount(Some(menu)).max(0)).rev() {
+                let mut b = [0u16; 256];
+                let n = GetMenuStringW(menu, i as u32, Some(&mut b), MF_BYPOSITION);
+                if String::from_utf16_lossy(&b[..n.max(0) as usize]).replace('&', "").eq_ignore_ascii_case(name) {
+                    let _ = DeleteMenu(menu, i as u32, MF_BYPOSITION);
+                }
+            }
+        }
+    }
+
+    fn is_plain_command(ftype: u32, has_submenu: bool, id: u32) -> bool {
+        (1..=0x7FFF).contains(&id) && !has_submenu && (ftype & (MFT_SEPARATOR.0 | MFT_OWNERDRAW.0)) == 0
+    }
+
+    /// Replace the Shell's Home pin verbs without probing submenus, separators, or third-party owner-draw entries.
     fn hide_shell_pins(cm: &IContextMenu, menu: HMENU) {
         unsafe {
             for pos in (0..GetMenuItemCount(Some(menu)).max(0)).rev() {
-                let id = GetMenuItemID(menu, pos);
-                if !(1..=0x7FFF).contains(&id) { continue; }
+                let mut mi = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_FTYPE | MIIM_ID | MIIM_SUBMENU, ..Default::default() };
+                if GetMenuItemInfoW(menu, pos as u32, true, &mut mi).is_err() { continue; }
+                if !is_plain_command(mi.fType.0, !mi.hSubMenu.is_invalid(), mi.wID) { continue; }
                 let mut verb = [0u16; 64];
-                if cm.GetCommandString((id - 1) as usize, GCS_VERBW, None, PSTR(verb.as_mut_ptr().cast()), verb.len() as u32).is_err() { continue; }
+                if cm.GetCommandString((mi.wID - 1) as usize, GCS_VERBW, None, PSTR(verb.as_mut_ptr().cast()), verb.len() as u32).is_err() { continue; }
                 let end = verb.iter().position(|&c| c == 0).unwrap_or(verb.len());
                 let verb = String::from_utf16_lossy(&verb[..end]);
                 if verb.eq_ignore_ascii_case("pintohome") || verb.eq_ignore_ascii_case("unpinfromhome") {
@@ -703,24 +730,50 @@ mod sh {
 
     pub enum MenuChoice { Dismissed, Shell, Custom(u32) }
 
-    pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option<windows_sys::Win32::Foundation::POINT>) -> Result<MenuChoice> {
+    unsafe extern "system" fn menu_host_proc(h: windows_sys::Win32::Foundation::HWND, m: u32, wp: windows_sys::Win32::Foundation::WPARAM, lp: windows_sys::Win32::Foundation::LPARAM) -> windows_sys::Win32::Foundation::LRESULT {
         unsafe {
-            let hwnd = HWND(h);
-            let pt = match at {
-                Some(at) => POINT { x: at.x, y: at.y },
-                None => {
-                    let mut pt = POINT::default();
-                    GetCursorPos(&mut pt)?;
-                    pt
+            match m {
+                super::WM_DRAWITEM | super::WM_MEASUREITEM if super::menu::message(h, m, lp) => 1,
+                super::WM_INITMENUPOPUP => {
+                    let res = menu_msg(m, wp, lp);
+                    strip_system_zip(HMENU(wp as *mut c_void));
+                    if super::menu::themed_shell_active() { super::menu::init_shell_popup(wp as _); }
+                    res.unwrap_or_else(|| windows_sys::Win32::UI::WindowsAndMessaging::DefWindowProcW(h, m, wp, lp))
                 }
-            };
+                super::WM_MENUCHAR if super::menu::themed_shell_active() => menu_msg(m, wp, lp).filter(|&r| r != 0)
+                    .or_else(|| super::menu::menu_char(lp as _, wp as u16))
+                    .unwrap_or_else(|| windows_sys::Win32::UI::WindowsAndMessaging::DefWindowProcW(h, m, wp, lp)),
+                super::WM_DRAWITEM | super::WM_MEASUREITEM => menu_msg(m, wp, lp)
+                    .unwrap_or_else(|| windows_sys::Win32::UI::WindowsAndMessaging::DefWindowProcW(h, m, wp, lp)),
+                _ => windows_sys::Win32::UI::WindowsAndMessaging::DefWindowProcW(h, m, wp, lp),
+            }
+        }
+    }
+
+    unsafe fn invoke_shell_verb(cm: &IContextMenu, hwnd: HWND, id: i32, pt: POINT) -> Result<()> {
+        let ci = CMINVOKECOMMANDINFOEX {
+            cbSize: size_of::<CMINVOKECOMMANDINFOEX>() as u32,
+            fMask: CMIC_MASK_PTINVOKE | CMIC_MASK_ASYNCOK,
+            hwnd,
+            lpVerb: PCSTR((id - 1) as usize as *const u8),
+            nShow: SW_SHOWNORMAL.0,
+            ptInvoke: pt,
+            ..Default::default()
+        };
+        let before = top_windows();
+        let res = unsafe { cm.InvokeCommand(&ci as *const _ as *const CMINVOKECOMMANDINFO) };
+        if res.is_ok() { keep_on_screen(before); }
+        res
+    }
+
+    /// Runs the shell menu synchronously on the current thread (used only for MTP portable items whose IShellItem lives in main TLS).
+    unsafe fn show_inline(hwnd: HWND, paths: &[PathBuf], extra: &[(u32, &str)], pt: POINT, shift: bool, themed: bool) -> Result<MenuChoice> {
+        unsafe {
             let cm: IContextMenu = ui(hwnd, paths)?;
             let menu = CreatePopupMenu()?;
             let mut popup = super::menu::Popup::new(menu.0);
-            // Shift: the extended verbs like in Explorer, "Copy as path" among them (#239)
-            let shift = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) < 0; // VK_SHIFT
             cm.QueryContextMenu(menu, 0, 1, 0x7FFF, if shift { CMF_NORMAL | CMF_EXTENDEDVERBS } else { CMF_NORMAL }).ok()?;
-            hide_system_zip(&cm, menu);
+            strip_system_zip(menu);
             if extra.iter().any(|&(id, _)| id == super::MENU_PIN) { hide_shell_pins(&cm, menu); }
             if !extra.is_empty() {
                 let _ = InsertMenuW(menu, 0, MF_BYPOSITION | MF_SEPARATOR, 0, PCWSTR::null());
@@ -729,32 +782,183 @@ mod sh {
                     let _ = InsertMenuW(menu, 0, MF_BYPOSITION | MF_STRING, *id as usize, PCWSTR(t.as_ptr()));
                 }
             }
-            if super::desk() && super::desktop_menu_theme().exists() { popup.apply_shell_theme(); }
-            let themed = if super::menu::themed_shell_active() {
-                cm.cast::<IContextMenu3>().ok().map(MenuMessages::Themed)
-            } else { None };
-            MENU_MESSAGES.set(themed.or_else(|| cm.cast::<IContextMenu2>().ok().map(MenuMessages::Native)));
+            if themed { popup.apply_shell_theme(); }
+            let msg = if super::menu::themed_shell_active() { cm.cast::<IContextMenu3>().ok().map(MenuMessages::Themed) } else { None };
+            let _guard = MenuMessagesGuard::set(msg.or_else(|| cm.cast::<IContextMenu2>().ok().map(MenuMessages::Native)));
+            let _ = SetForegroundWindow(hwnd);
             let id = TrackPopupMenuEx(menu, TPM_RETURNCMD.0 | TPM_RIGHTBUTTON.0, pt.x, pt.y, hwnd, None).0;
-            MENU_MESSAGES.set(None);
+            let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+            drop(_guard);
             if id == 0 || extra.iter().any(|e| e.0 as i32 == id) {
                 return Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) });
             }
-            if id > 0 {
-                // ptInvoke: without it dialogs the shell opens ("Open with" > choose another app) land off screen
-                let ci = CMINVOKECOMMANDINFOEX {
-                    cbSize: size_of::<CMINVOKECOMMANDINFOEX>() as u32,
-                    fMask: CMIC_MASK_PTINVOKE,
-                    hwnd,
-                    lpVerb: PCSTR((id - 1) as usize as *const u8),
-                    nShow: SW_SHOWNORMAL.0,
-                    ptInvoke: pt,
-                    ..Default::default()
-                };
-                let before = top_windows();
-                cm.InvokeCommand(&ci as *const _ as *const CMINVOKECOMMANDINFO)?;
-                keep_on_screen(before);
-            }
+            if id > 0 { invoke_shell_verb(&cm, hwnd, id, pt)?; }
             Ok(MenuChoice::Shell)
+        }
+    }
+
+    fn wait_menu_event(done_ev: windows_sys::Win32::Foundation::HANDLE, ready: &std::sync::atomic::AtomicBool, cancelled: &std::sync::atomic::AtomicBool, timeout_ms: u64) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let started = std::time::Instant::now();
+        loop {
+            let is_ready = ready.load(Relaxed);
+            let wait_ms = if is_ready {
+                100u32
+            } else {
+                let elapsed = started.elapsed().as_millis() as u64;
+                if elapsed >= timeout_ms {
+                    cancelled.store(true, Relaxed);
+                    return false;
+                }
+                (timeout_ms - elapsed).min(50) as u32
+            };
+            let r = unsafe { MsgWaitForMultipleObjects(1, &done_ev, 0, wait_ms, QS_PAINT | QS_TIMER | QS_SENDMESSAGE | QS_KEY) };
+            if r == 0 { return true; } // WAIT_OBJECT_0: worker finished
+            unsafe {
+                let mut msg: MSG = std::mem::zeroed();
+                // Keep the main window painting and responsive to DWM/SendMessage while QueryContextMenu runs off-thread.
+                while PeekMessageW(&mut msg, std::ptr::null_mut(), WM_PAINT, WM_PAINT, PM_REMOVE) != 0 { DispatchMessageW(&msg); }
+                while PeekMessageW(&mut msg, std::ptr::null_mut(), WM_TIMER, WM_TIMER, PM_REMOVE) != 0 { DispatchMessageW(&msg); }
+                while PeekMessageW(&mut msg, std::ptr::null_mut(), WM_KEYDOWN, WM_KEYDOWN, PM_REMOVE) != 0 {
+                    if msg.wParam == 0x1B && !ready.load(Relaxed) {
+                        cancelled.store(true, Relaxed);
+                        return false;
+                    }
+                }
+                let _ = PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+            }
+        }
+    }
+
+    pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option<windows_sys::Win32::Foundation::POINT>) -> Result<MenuChoice> {
+        use std::sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}, mpsc};
+        use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent};
+        if SHELL_MENU_BUSY.swap(true, Relaxed) { return Ok(MenuChoice::Dismissed); }
+        struct BusyGuard;
+        impl Drop for BusyGuard { fn drop(&mut self) { SHELL_MENU_BUSY.store(false, Relaxed); } }
+        let _busy = BusyGuard;
+
+        unsafe {
+            let hwnd = HWND(h);
+            let pt = match at {
+                Some(at) => POINT { x: at.x, y: at.y },
+                None => { let mut pt = POINT::default(); GetCursorPos(&mut pt)?; pt }
+            };
+            let shift = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) < 0; // VK_SHIFT
+            let desktop = super::desk();
+            let themed = desktop && super::desktop_menu_theme().exists();
+            if paths.iter().any(is_portable) {
+                return show_inline(hwnd, paths, extra, pt, shift, themed);
+            }
+
+            struct EventHandle(usize);
+            impl EventHandle {
+                fn raw(&self) -> windows_sys::Win32::Foundation::HANDLE { self.0 as _ }
+                fn set(&self) { unsafe { SetEvent(self.raw()); } }
+            }
+            impl Drop for EventHandle {
+                fn drop(&mut self) { if self.0 != 0 { unsafe { windows_sys::Win32::Foundation::CloseHandle(self.raw()); } } }
+            }
+
+            let done_ev = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
+            if done_ev.is_null() { return show_inline(hwnd, paths, extra, pt, shift, themed); }
+            let ev = Arc::new(EventHandle(done_ev as usize));
+            let ev_w = Arc::clone(&ev);
+            let main_raw = h as isize;
+            let dpi = (super::ui::sc(96) as u32).max(96);
+            let paths_owned = paths.to_vec();
+            let extra_owned: Vec<(u32, String)> = extra.iter().map(|&(id, s)| (id, s.to_string())).collect();
+            let ready = Arc::new(AtomicBool::new(false));
+            let cancelled = Arc::new(AtomicBool::new(false));
+            let (ready_w, cancel_w) = (Arc::clone(&ready), Arc::clone(&cancelled));
+            let (tx, rx) = mpsc::channel::<Result<MenuChoice>>();
+
+            let spawned = std::thread::Builder::new().name("rx-shell-menu".into()).spawn(move || {
+                struct OleGuard(bool);
+                impl Drop for OleGuard { fn drop(&mut self) { if self.0 { unsafe { OleUninitialize(); } } } }
+                struct HostGuard(HWND);
+                impl Drop for HostGuard { fn drop(&mut self) { if !self.0.0.is_null() { unsafe { let _ = DestroyWindow(self.0); } } } }
+
+                let ole_ok = OleInitialize(None).is_ok();
+                let _ole = OleGuard(ole_ok);
+                super::ui::set_dpi(dpi);
+                let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null());
+                let cls = super::w("RxShellMenuHost");
+                MENU_HOST_REG.call_once(|| {
+                    let wc = windows_sys::Win32::UI::WindowsAndMessaging::WNDCLASSW {
+                        lpfnWndProc: Some(menu_host_proc), hInstance: inst, lpszClassName: cls.as_ptr(), ..std::mem::zeroed()
+                    };
+                    windows_sys::Win32::UI::WindowsAndMessaging::RegisterClassW(&wc);
+                });
+                let host_raw = windows_sys::Win32::UI::WindowsAndMessaging::CreateWindowExW(
+                    windows_sys::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW,
+                    cls.as_ptr(), std::ptr::null(), windows_sys::Win32::UI::WindowsAndMessaging::WS_POPUP,
+                    pt.x, pt.y, 0, 0, std::ptr::null_mut(), std::ptr::null_mut(), inst, std::ptr::null(),
+                );
+                let host = HWND(host_raw);
+                let _host = HostGuard(host);
+
+                let signal = |res: Result<MenuChoice>| {
+                    let _ = tx.send(res);
+                    ev_w.set();
+                };
+
+                let built = (|| -> Result<(IContextMenu, super::menu::Popup, HMENU)> {
+                    let cm: IContextMenu = selection_ui(host, &paths_owned, desktop)?;
+                    let menu = CreatePopupMenu()?;
+                    let popup = super::menu::Popup::new(menu.0);
+                    cm.QueryContextMenu(menu, 0, 1, 0x7FFF, if shift { CMF_NORMAL | CMF_EXTENDEDVERBS } else { CMF_NORMAL }).ok()?;
+                    Ok((cm, popup, menu))
+                })();
+
+                let (cm, mut popup, menu) = match built {
+                    Ok(v) => v,
+                    Err(e) => { signal(Err(e)); return; }
+                };
+                if cancel_w.load(Relaxed) { return; }
+
+                strip_system_zip(menu);
+                if extra_owned.iter().any(|&(id, _)| id == super::MENU_PIN) { hide_shell_pins(&cm, menu); }
+                if !extra_owned.is_empty() {
+                    let _ = InsertMenuW(menu, 0, MF_BYPOSITION | MF_SEPARATOR, 0, PCWSTR::null());
+                    for (id, text) in extra_owned.iter().rev() {
+                        let t: Vec<u16> = text.encode_utf16().chain([0]).collect();
+                        let _ = InsertMenuW(menu, 0, MF_BYPOSITION | MF_STRING, *id as usize, PCWSTR(t.as_ptr()));
+                    }
+                }
+                if themed { popup.apply_shell_theme(); }
+                let msg = if super::menu::themed_shell_active() { cm.cast::<IContextMenu3>().ok().map(MenuMessages::Themed) } else { None };
+                let _guard = MenuMessagesGuard::set(msg.or_else(|| cm.cast::<IContextMenu2>().ok().map(MenuMessages::Native)));
+
+                ready_w.store(true, Relaxed);
+                let _ = SetForegroundWindow(host);
+                let id = TrackPopupMenuEx(menu, TPM_RETURNCMD.0 | TPM_RIGHTBUTTON.0, pt.x, pt.y, host, None).0;
+                let _ = PostMessageW(Some(host), WM_NULL, WPARAM(0), LPARAM(0));
+                drop(_guard);
+
+                if id == 0 || extra_owned.iter().any(|e| e.0 as i32 == id) {
+                    if !desktop && GetForegroundWindow() == host {
+                        let _ = SetForegroundWindow(HWND(main_raw as *mut c_void));
+                    }
+                    signal(Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) }));
+                    return;
+                }
+                // Release the main UI thread immediately while InvokeCommand runs off-thread.
+                signal(Ok(MenuChoice::Shell));
+                let _ = invoke_shell_verb(&cm, HWND(main_raw as *mut c_void), id, pt);
+                // Preserve any clipboard data (e.g. Copy / Cut / Copy as path) before OleUninitialize.
+                let _ = OleFlushClipboard();
+                let _ = PostMessageW(Some(HWND(main_raw as *mut c_void)), super::WM_APP, WPARAM(0), LPARAM(0));
+                drop(popup);
+            });
+
+            if spawned.is_err() {
+                return show_inline(hwnd, paths, extra, pt, shift, themed);
+            }
+            let finished = wait_menu_event(ev.raw(), &ready, &cancelled, QUERY_TIMEOUT_MS);
+            if !finished { return Err(E_ABORT.into()); }
+            rx.recv().unwrap_or(Ok(MenuChoice::Dismissed))
         }
     }
 
@@ -790,14 +994,18 @@ mod sh {
     #[cfg(test)]
     pub fn menu_dump(paths: &[PathBuf]) -> Vec<String> {
         use windows::Win32::UI::WindowsAndMessaging::{GetMenuItemCount, GetMenuItemID, GetMenuStringW, GetSubMenu, MF_BYPOSITION};
-        fn walk(m: HMENU, depth: usize, out: &mut Vec<String>) {
+        fn walk(cm2: Option<&IContextMenu2>, m: HMENU, depth: usize, out: &mut Vec<String>) {
             unsafe {
+                strip_system_zip(m);
                 for i in 0..GetMenuItemCount(Some(m)).max(0) as u32 {
                     let mut b = [0u16; 256];
                     let n = GetMenuStringW(m, i, Some(&mut b), MF_BYPOSITION);
                     out.push(format!("{}{} (id {})", "  ".repeat(depth), String::from_utf16_lossy(&b[..n.max(0) as usize]), GetMenuItemID(m, i as i32)));
                     let sub = GetSubMenu(m, i as i32);
-                    if !sub.is_invalid() { walk(sub, depth + 1, out); }
+                    if !sub.is_invalid() {
+                        if let Some(c2) = cm2 { let _ = c2.HandleMenuMsg(0x0117, WPARAM(sub.0 as usize), LPARAM(0)); }
+                        walk(cm2, sub, depth + 1, out);
+                    }
                 }
             }
         }
@@ -806,10 +1014,56 @@ mod sh {
             let cm: IContextMenu = ui(HWND::default(), paths).unwrap();
             let menu = CreatePopupMenu().unwrap();
             cm.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL).ok().unwrap();
-            hide_system_zip(&cm, menu);
-            walk(menu, 0, &mut out);
+            let cm2 = cm.cast::<IContextMenu2>().ok();
+            walk(cm2.as_ref(), menu, 0, &mut out);
         }
         out
+    }
+
+    #[cfg(test)]
+    mod menu_hang_tests {
+        use super::*;
+        use std::sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}};
+
+        #[test]
+        fn plain_command_filter_skips_submenus_separators_and_owner_draw() {
+            assert!(is_plain_command(MFT_STRING.0, false, 42));
+            assert!(!is_plain_command(MFT_STRING.0, true, 42));
+            assert!(!is_plain_command(MFT_SEPARATOR.0, false, 42));
+            assert!(!is_plain_command(MFT_OWNERDRAW.0, false, 42));
+            assert!(!is_plain_command(MFT_STRING.0, false, 0));
+            assert!(!is_plain_command(MFT_STRING.0, false, 0x9001));
+        }
+
+        #[test]
+        fn strip_menu_name_removes_matching_entry_case_insensitively() {
+            unsafe {
+                let m = CreatePopupMenu().unwrap();
+                let a = super::super::w("蓝牙设备");
+                let b = super::super::w("压缩(zipped)文件夹");
+                let c = super::super::w("桌面快捷方式");
+                let _ = AppendMenuW(m, MF_STRING, 1, PCWSTR(a.as_ptr()));
+                let _ = AppendMenuW(m, MF_STRING, 2, PCWSTR(b.as_ptr()));
+                let _ = AppendMenuW(m, MF_STRING, 3, PCWSTR(c.as_ptr()));
+                strip_menu_name(m, "压缩(zipped)文件夹");
+                assert_eq!(GetMenuItemCount(Some(m)), 2);
+                assert_eq!(GetMenuItemID(m, 0), 1);
+                assert_eq!(GetMenuItemID(m, 1), 3);
+                let _ = DestroyMenu(m);
+            }
+        }
+
+        #[test]
+        fn wait_menu_event_times_out_and_cancels_hanging_query() {
+            unsafe {
+                let ev = windows_sys::Win32::System::Threading::CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
+                let ready = Arc::new(AtomicBool::new(false));
+                let cancelled = Arc::new(AtomicBool::new(false));
+                assert!(!wait_menu_event(ev, &ready, &cancelled, 60));
+                assert!(cancelled.load(Relaxed));
+                windows_sys::Win32::Foundation::CloseHandle(ev);
+            }
+        }
     }
 
     /// Starts an OLE drag of `paths` with an Explorer-style translucent drag ghost (blocks until dropped).
@@ -1750,6 +2004,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_DRAWITEM | WM_MEASUREITEM if menu::message(h, m, lp) => 1,
             WM_INITMENUPOPUP => {
                 let result = sh::menu_msg(m, wp, lp);
+                sh::strip_system_zip(windows::Win32::UI::WindowsAndMessaging::HMENU(wp as _));
                 if menu::themed_shell_active() { menu::init_shell_popup(wp as HMENU); }
                 result.unwrap_or_else(|| DefWindowProcW(h, m, wp, lp))
             }
