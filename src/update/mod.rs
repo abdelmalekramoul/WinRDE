@@ -8,7 +8,7 @@
 use crate::*;
 mod manifest;
 mod swap;
-use manifest::{sha256_hex, verify, ver};
+use manifest::{VersionAction, sha256_hex, ver, version_action, verify};
 use swap::swap_all;
 
 /// The owner's ed25519 public key (`winrust-sign keygen`). The private half never enters the repository.
@@ -164,18 +164,17 @@ fn check(work: &Path) -> Result<String, String> {
     // overwrite a local build of the same version.
     let new_v = ver(&m.version).ok_or("manifest version is not like v1.2.3")?;
     let vfile = home().join("version.txt");
-    let mut installed = fs::read_to_string(&vfile).ok().and_then(|s| ver(s.trim()));
+    let recorded = fs::read_to_string(&vfile).ok().and_then(|s| ver(s.trim()));
     let running = env::current_exe().ok().and_then(|p| p.canonicalize().ok()).zip(self_exe().canonicalize().ok());
-    if running.is_some_and(|(running, own)| running == own) {
-        installed = installed.max(ver(current())); // a fresh install can check before there is a version file
-    }
-    if let Some(cur) = installed {
-        if new_v < cur {
+    let running_own = running.is_some_and(|(running, own)| running == own).then(|| ver(current())).flatten();
+    match version_action(&new_v, recorded.as_deref(), running_own.as_deref()) {
+        VersionAction::Rollback => {
             return Err(tf!("{}: релиз старше установленного, отказ", "{}: older than the installed release, refused", ja: "{}: インストール済みのリリースより古いため拒否しました", pt: "{}: mais antiga que a versão instalada, recusada", zh: "{}：比已安装的版本旧，已拒绝", es: "{}: es anterior a la versión instalada, rechazada", de: "{}: Version älter als die installierte, abgelehnt", fr: "{} : version antérieure à celle installée, mise à jour refusée", tr: "{}: kurulu sürümden eski; reddedildi", tw: "{}：版本舊於目前已安裝的發行版本，已拒絕", m.version));
         }
-        if new_v == cur {
+        VersionAction::UpToDate => {
             return Ok(tf!("{}: всё актуально", "{}: up to date", ja: "{}: 最新です", pt: "{}: atualizado", zh: "{}：已是最新", es: "{}: al día", de: "{}: auf dem neuesten Stand", fr: "{} : à jour", tr: "{}: güncel", tw: "{}：已是最新版本", m.version));
         }
+        VersionAction::Proceed => {}
     }
     let (mut done, mut errs) = (vec![], vec![]);
     for (sha, name) in &m.files {
