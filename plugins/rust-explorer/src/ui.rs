@@ -239,6 +239,7 @@ pub(crate) fn stem_utf16_len(name: &str, is_dir: bool) -> usize {
 /// Aligns and styles the native SysListView32 rename EDIT control to match list_draw's custom row layout.
 pub unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: bool, name: &str) {
     PostMessageW(edit, EM_SETSEL, 0, stem_utf16_len(name, is_dir) as isize);
+    if desk() { return; }
     let (drives, thumbs) = ST.with(|c| c.try_borrow().map_or((false, true), |s| (this_pc(&s.dir) && !searching(), s.thumbs)));
     if thumbs && !drives { return; }
     let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
