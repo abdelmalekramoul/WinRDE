@@ -170,6 +170,12 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         if code().is_some() { menu::item(term, 19, "\u{E943}", code_label(), false); }
         menu::submenu(m, "\u{E756}", t!("Терминал", "Terminal", ja: "ターミナル", pt: "Terminal", zh: "在终端中打开", es: "Terminal", de: "Terminal", fr: "Terminal", tr: "Terminal", tw: "在終端機中開啟"), term);
     }
+    let dir_now = cur_dir();
+    let goto_entries = goto::append_submenu(m, &[], Some(&dir_now));
+    if console_dir(&dir_now) {
+        let lan_lbl = t!("QR-обмен по LAN", "LAN QR", ja: "LAN QR", pt: "QR LAN", zh: "局域网互传", es: "QR LAN", de: "LAN-QR", fr: "QR LAN", tr: "LAN QR", tw: "區域網路互傳", ko: "LAN QR");
+        menu::item(m, 45, "\u{ED14}", lan_lbl, false);
+    }
     menu::sep(m);
     if !desk() {
         let sort = CreatePopupMenu();
@@ -227,8 +233,13 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(m, 36, "\u{E771}", t!("Персонализация", "Personalize", ja: "個人用設定", pt: "Personalizar", zh: "个性化", es: "Personalizar", de: "Anpassen", fr: "Personnaliser", tr: "Kişiselleştir", tw: "個人化"), false);
     }
     let id = menu::track_at(h, m, at);
+    if id > 0 && goto::is_goto_id(id as u32) {
+        goto::execute(h, id as u32, &goto_entries, &[]);
+        return;
+    }
     let dir = cur_dir();
     match id {
+        45 => return share::launch_lan_receive(h, dir),
         7 => return set_icons_hidden(!icons_hidden()), // the list is still filled: no reload (#267)
         44 => return flip_marker(&desktop_menu_theme()),
         16 => { SHOW_HIDDEN.fetch_xor(true, Relaxed); } // the reload below lists them

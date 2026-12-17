@@ -46,6 +46,11 @@ mod startup;
 mod navigate;
 mod finding;
 mod edits;
+mod share;
+mod share_qr;
+mod qr_code;
+mod lan_share;
+mod goto;
 use places::*;
 use desktop::*;
 use listing::*;
@@ -573,6 +578,10 @@ mod sh {
     /// Shell menus, clipboard and drag data all use the same item binding.
     fn ui<T: Interface>(h: HWND, paths: &[PathBuf]) -> Result<T> {
         selection_ui(h, paths, super::desk())
+    }
+
+    pub fn data_object_for(h: *mut c_void, paths: &[PathBuf]) -> Result<IDataObject> {
+        ui(HWND(h), paths)
     }
 
     fn selection_ui<T: Interface>(h: HWND, paths: &[PathBuf], desktop: bool) -> Result<T> {
