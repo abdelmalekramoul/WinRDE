@@ -10,7 +10,7 @@ static WIN_DOWN: AtomicU8 = AtomicU8::new(0); // LWin 1, RWin 2, from every even
 static SWALLOWED_WIN: AtomicU8 = AtomicU8::new(0); // LWin 1, RWin 2 swallowed at key-down when SendInput was blocked
 static SWALLOWED_L: AtomicBool = AtomicBool::new(false);
 static CHORD_NEEDS_E8: AtomicBool = AtomicBool::new(false);
-static BLOCKED_FG: AtomicIsize = AtomicIsize::new(0);
+static SENDINPUT_BLOCKED: AtomicBool = AtomicBool::new(false);
 static SUPPRESS_STOCK_START_UNTIL: AtomicU64 = AtomicU64::new(0);
 static WIN_HELD: AtomicU32 = AtomicU32::new(0); // Win+key still down: auto-repeat must not re-fire the action
 static PREV_DESKTOP: AtomicUsize = AtomicUsize::new(usize::MAX);
@@ -19,8 +19,8 @@ thread_local! {
     static SWALLOWED_KEYS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
 }
 
-fn should_probe_win(fullscreen: bool, fg: isize, blocked_fg: isize, already_down: bool) -> bool {
-    !already_down && (fullscreen || (fg != 0 && fg == blocked_fg))
+fn should_probe_win(fullscreen: bool, blocked: bool, already_down: bool) -> bool {
+    !already_down && (fullscreen || blocked)
 }
 
 fn is_modifier(vk: u32) -> bool {
@@ -68,7 +68,7 @@ unsafe fn suppress_start() {
     let sent = tap_e8(0);
     if !sent {
         CHORD_NEEDS_E8.store(true, Relaxed);
-        BLOCKED_FG.store(GetForegroundWindow() as isize, Relaxed);
+        SENDINPUT_BLOCKED.store(true, Relaxed);
     }
     note_suppress(sent);
 }
@@ -392,16 +392,13 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     if SWALLOWED_WIN.load(Relaxed) & win_bit != 0 {
                         return 1;
                     }
-                    let fg = GetForegroundWindow() as isize;
-                    if should_probe_win(FULLSCREEN.load(Relaxed), fg, BLOCKED_FG.load(Relaxed), already_down) {
+                    if should_probe_win(FULLSCREEN.load(Relaxed), SENDINPUT_BLOCKED.load(Relaxed), already_down) {
                         if !tap_e8(PROBE_TAG) {
-                            BLOCKED_FG.store(fg, Relaxed);
+                            SENDINPUT_BLOCKED.store(true, Relaxed);
                             SWALLOWED_WIN.fetch_or(win_bit, Relaxed);
                             return 1;
                         }
-                        if fg == BLOCKED_FG.load(Relaxed) {
-                            BLOCKED_FG.store(0, Relaxed);
-                        }
+                        SENDINPUT_BLOCKED.store(false, Relaxed);
                     }
                 } else if SWALLOWED_WIN.fetch_and(!win_bit, Relaxed) & win_bit != 0 {
                     if WIN_ALONE.swap(false, Relaxed) {
@@ -419,11 +416,12 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     // clears WIN_ALONE before the release.
                     let sent = win_release(k.vkCode as u16);
                     if sent {
+                        SENDINPUT_BLOCKED.store(false, Relaxed);
                         note_suppress(true);
                         PostMessageW(BAR.load(Relaxed) as HWND, WIN_START, 0, 0);
                         return 1; // not sent (UIPI, secure desktop): let the real release go through without double Start
                     }
-                    BLOCKED_FG.store(GetForegroundWindow() as isize, Relaxed);
+                    SENDINPUT_BLOCKED.store(true, Relaxed);
                 } else if CHORD_NEEDS_E8.swap(false, Relaxed) {
                     // If a chord's 0xE8 failed while a protected game had focus, try win_release now that focus may have moved.
                     let sent = win_release(k.vkCode as u16);
@@ -455,11 +453,10 @@ mod tests {
 
     #[test]
     fn probe_skips_auto_repeat_and_normal_desktop() {
-        assert!(!should_probe_win(false, 100, 0, false));
-        assert!(!should_probe_win(true, 100, 0, true));
-        assert!(should_probe_win(true, 100, 0, false));
-        assert!(should_probe_win(false, 100, 100, false));
-        assert!(!should_probe_win(false, 200, 100, false));
+        assert!(!should_probe_win(false, false, false));
+        assert!(!should_probe_win(true, true, true));
+        assert!(should_probe_win(true, false, false));
+        assert!(should_probe_win(false, true, false));
     }
 
     #[test]

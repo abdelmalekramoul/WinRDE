@@ -1082,6 +1082,10 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
     let Some(k) = FLY.get() else { return DefWindowProcW(hw, msg, wp, lp) };
     let (x, y) = ((lp & 0xffff) as i16 as i32, (lp >> 16 & 0xffff) as i16 as i32);
     match msg {
+        msg if msg == winrust_common::fg::WM_FORCE => {
+            winrust_common::fg::take_foreground(hw);
+            return 0;
+        }
         READS_READY => deliver_reads(hw, k),
         WIFI_CHANGED if matches!(k, Kind::Quick | Kind::Wifi) => networks_changed(),
         BRIGHTNESS_CHANGED if k == Kind::Quick => {
@@ -1106,8 +1110,10 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             // down: keep Start open so the drop can land on it, and close once the button is up (timer 6).
             if k == Kind::Start && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
                 SetTimer(hw, 6, 150, None);
-            } else if crate::run::suppressing_stock_start() && crate::run::is_stock_start(GetForegroundWindow()) {
-                RECLAIM_TRIES.set(5);
+            } else if crate::run::suppressing_stock_start()
+                && (crate::run::is_stock_start(GetForegroundWindow()) || now_ms().saturating_sub(T0.get()) < 200)
+            {
+                RECLAIM_TRIES.set(8);
                 SetTimer(hw, 7, 15, None);
             } else {
                 DEACT.set((Some(k), now_ms()));
@@ -1132,7 +1138,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             if fg == hw {
                 KillTimer(hw, 7);
                 RECLAIM_TRIES.set(0);
-            } else if crate::run::is_stock_start(fg) && RECLAIM_TRIES.get() > 0 {
+            } else if (crate::run::is_stock_start(fg) || now_ms().saturating_sub(T0.get()) < 200) && RECLAIM_TRIES.get() > 0 {
                 RECLAIM_TRIES.set(RECLAIM_TRIES.get() - 1);
                 force_fg(hw);
             } else {
