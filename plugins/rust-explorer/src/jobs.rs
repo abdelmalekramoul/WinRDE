@@ -11,6 +11,7 @@ use std::{
     time::Instant,
 };
 use winrust_common::{t, tf};
+use super::undo::UndoAction;
 
 pub struct Progress {
     pub what: String, // "Copying", "Packing x.zip"...
@@ -62,8 +63,11 @@ pub fn cancel() {
     }
 }
 
-/// Runs `f` on a worker thread; its error (or None) is posted to `h` as WM_JOB (wp = Box<Option<String>>).
-fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<(), String> + Send + 'static) -> bool {
+/// What a job posts back to the window as WM_JOB: the error (if any) and an undo record for a finished file operation.
+pub(super) struct JobDone { pub err: Option<String>, pub undo: Option<UndoAction> }
+
+/// Runs `f` on a worker thread; its error and undo record are posted to `h` as WM_JOB (wp = Box<JobDone>).
+fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<Option<UndoAction>, String> + Send + 'static) -> bool {
     if RUNNING.swap(true, Relaxed) {
         return false;
     }
@@ -85,7 +89,8 @@ fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<(), String>
         *JOB.lock().unwrap() = None;
         RUNNING.store(false, Relaxed);
         let _ = ticker.join();
-        let msg = Box::new(r.err());
+        let (err, undo) = match r { Ok(undo) => (None, undo), Err(e) => (Some(e), None) };
+        let msg = Box::new(JobDone { err, undo });
         unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(h as _, super::WM_JOB, Box::into_raw(msg) as usize, 0) };
     });
     true
@@ -232,14 +237,19 @@ fn copy_file(src: &Path, dst: &Path, size: u64, p: &Progress) -> std::io::Result
 /// only when every file arrived.
 pub fn copy(h: isize, from: Vec<PathBuf>, to: PathBuf, then_delete: bool) -> bool {
     let what = if then_delete { t!("Перемещение", "Moving", ja: "移動中", pt: "Movendo", zh: "正在移动", es: "Moviendo", de: "Verschieben", fr: "Déplacement", tr: "Taşınıyor", tw: "正在移動") } else { t!("Копирование", "Copying", ja: "コピー中", pt: "Copiando", zh: "正在复制", es: "Copiando", de: "Kopieren", fr: "Copie", tr: "Kopyalanıyor", tw: "正在複製") }.to_string();
-    spawn(h, what, move |p| copy_now(&from, &to, then_delete, p))
+    spawn(h, what, move |p| {
+        let pairs = copy_now(&from, &to, then_delete, p)?;
+        Ok(Some(if then_delete { UndoAction::Move(pairs) } else { UndoAction::Copy(pairs.into_iter().map(|(_, dst)| dst).collect()) }))
+    })
 }
 
-fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Result<(), String> {
+fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Result<Vec<(PathBuf, PathBuf)>, String> {
     let mut entries = vec![];
+    let mut tops = Vec::new();
     for src in from {
         let name = src.file_name().ok_or_else(|| format!("{}: no name", src.display()))?.to_string_lossy().into_owned();
         let top = free_name(to, &name, src.is_dir());
+        tops.push((src.clone(), top.clone()));
         walk(src, PathBuf::from(top.file_name().unwrap()), &mut entries).map_err(|e| format!("{}: {e}", src.display()))?;
     }
     p.total_files.store(entries.iter().filter(|e| e.2.is_some()).count() as u64, Relaxed);
@@ -282,7 +292,7 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
             r.map_err(|e| tf!("Скопировано, но не удалось удалить {}: {}", "Copied, but {} could not be removed: {}", ja: "コピーしましたが、{} を削除できませんでした: {}", pt: "Copiado, mas não foi possível remover {}: {}", zh: "已复制，但无法删除 {}：{}", es: "Copiado, pero no se pudo eliminar {}: {}", de: "Kopiert, aber {} konnte nicht entfernt werden: {}", fr: "Copié, mais impossible de supprimer {} : {}", tr: "Kopyalandı, ancak {} kaldırılamadı: {}", tw: "已複製，但無法刪除 {}：{}", src.display(), e))?;
         }
     }
-    Ok(())
+    Ok(tops)
 }
 
 // ---------- ZIP / 7z ----------
@@ -292,7 +302,11 @@ const PAR_MAX: u64 = 64 << 20;
 
 pub fn zip(h: isize, from: Vec<PathBuf>, dest: PathBuf) -> bool {
     let what = tf!("Упаковка {}", "Packing {}", ja: "{} を圧縮中", pt: "Compactando {}", zh: "正在压缩 {}", es: "Comprimiendo {}", de: "{} wird gepackt", fr: "Création de l’archive {}", tr: "{} paketleniyor", tw: "正在壓縮 {}", dest.file_name().unwrap_or_default().to_string_lossy());
-    spawn(h, what, move |p| zip_now(&from, &dest, p).inspect_err(|_| _ = fs::remove_file(&dest)).or_else(|e| if p.cancelled() { Ok(()) } else { Err(e) }))
+    spawn(h, what, move |p| {
+        let r = zip_now(&from, &dest, p).inspect_err(|_| _ = fs::remove_file(&dest));
+        if p.cancelled() && r.is_ok() { return Ok(None); }
+        r.map(|_| Some(UndoAction::Unsupported)).or_else(|e| if p.cancelled() { Ok(None) } else { Err(e) })
+    })
 }
 
 /// Archive name of an entry: forward slashes, as ZIP wants.
@@ -373,12 +387,12 @@ pub fn extract(h: isize, archives: Vec<PathBuf>, dir: PathBuf) -> bool {
             let r = extract_with(a, &out, p);
             if r.is_err() && p.cancelled() {
                 let _ = fs::remove_dir_all(&out); // the folder is the one just made for this archive
-                return Ok(());
+                return Ok(None);
             }
             r.map_err(|e| format!("{}: {e}", a.display()))?;
             p.files.fetch_add(1, Relaxed);
         }
-        Ok(())
+        Ok(Some(UndoAction::Unsupported))
     })
 }
 

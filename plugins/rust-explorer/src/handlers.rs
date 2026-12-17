@@ -100,7 +100,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
                         if i >= 0 { SetFocus(list); put(list, LVM_EDITLABELW, i as usize, 0); }
                     }
-                    14 if !paths.is_empty() && !in_zip() => { let _ = sh::fileop(h, sh::Op::Delete, &paths, &dir); reload(h); }
+                    14 if !paths.is_empty() && !in_zip() => { delete_to_bin(h, &paths, &dir); reload(h); }
                     _ => {}
                 }
             }
@@ -268,7 +268,13 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 match vk {
                     0x08 => if let Some(p) = up_target(&dir) { load(h, p) },
                     0x1B if jobs::busy() => { jobs::cancel(); return 0; } // Esc stops packing / unpacking
-                    0x2E if !paths.is_empty() && !in_zip() => { let _ = sh::fileop(h, if shift { sh::Op::Erase } else { sh::Op::Delete }, &paths, &dir); }
+                    0x2E if !paths.is_empty() && !in_zip() => {
+                        if shift {
+                            let r = sh::fileop(h, sh::Op::Erase, &paths, &dir); // Shift+Delete: permanent, not undoable
+                            if r.is_ok() { record_unsupported(); }
+                        } else { delete_to_bin(h, &paths, &dir); }
+                    }
+                    0x44 if ctrl && !shift && !alt && !paths.is_empty() && !in_zip() => { delete_to_bin(h, &paths, &dir); } // Ctrl+D: delete to the Recycle Bin, as in Explorer
                     // Space: a quick look. Pictures open in photoview, videos / text / anything else in its default app
                     0x20 if !desk() => if let Some(p) = paths.first().filter(|p| p.is_file()) { activate(h, p.clone(), false); },
                     0x71 if !this_pc(&dir) && !in_zip() => {
@@ -302,6 +308,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         return 0;
                     }
                     0x56 if ctrl && !this_pc(&dir) => paste(h, &dir),
+                    0x5A if ctrl && !shift && !alt => { undo_last(h); return 0; } // Ctrl+Z: undo the last file operation
                     // Ctrl+N: another tab, like the + button; Ctrl+Shift+N (and Ctrl+N on the desktop, which has no tabs): a new
                     // folder with its name box open, as in Explorer
                     0x4E if ctrl && !shift && !desk() && !this_pc(&dir) => tab_new(),
@@ -348,7 +355,9 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     // reject separators so a rename can never move the item
                     if !new.is_empty() && !new.contains(['\\', '/', ':']) {
                         let from = ST.with_borrow(|st| usize::try_from(it.iItem).ok().and_then(|i| st.rows.get(i)).map(|r| st.dir.join(&r.name)));
-                        if let Some(from) = from { let _ = sh::rename(h as _, &from, &new); } // the shell reports failures itself
+                        if let Some(from) = from {
+                            if sh::rename(h as _, &from, &new).is_ok() { record_rename(&from, &new); } // the shell reports failures itself
+                        }
                         PostMessageW(h, WM_APP, 0, 0); // reload after the edit control is gone
                     }
                 }

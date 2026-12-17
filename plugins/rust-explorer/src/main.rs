@@ -1,8 +1,8 @@
 // rust-explorer [path] [--new-window] — file manager window (Explorer replacement).
 // Virtual list (LVS_OWNERDATA, only visible rows are asked for text/icon), system icons, tabs,
 // IFileOperation (recycle bin / undo / elevation prompts), real shell context menu with submenus, OLE drag and drop.
-// Keys: Enter open, Backspace up, F2 rename, Del recycle, Ctrl+C/X/V copy/cut/paste, Ctrl+N new folder,
-// Ctrl+T new tab, Ctrl+W close tab/window, Ctrl+Tab switch tabs, Ctrl+M thumbnails, Ctrl+L/F4 address bar,
+// Keys: Enter open, Backspace up, F2 rename, Del / Ctrl+D recycle, Ctrl+Z undo, Ctrl+C/X/V copy/cut/paste,
+// Ctrl+N new folder, Ctrl+T new tab, Ctrl+W close tab/window, Ctrl+Tab switch tabs, Ctrl+M thumbnails, Ctrl+L/F4 address bar,
 // Ctrl+F or "? terms" in the bar = instant search through the rs service, right click / Menu key = shell context menu.
 // Look: topbar's palette, painted tabs / toolbar / address pill and status line (src/ui.rs), dark title bar and list.
 // Clipboard is the system one (Ctrl+C/X/V interoperate with Explorer). Also: Alt+Left/Right back/forward, Alt+Up up,
@@ -41,6 +41,7 @@ mod places;
 mod desktop;
 mod listing;
 mod actions;
+mod undo; // Ctrl+Z: the undo stack for file operations made through this window
 mod menus;
 mod startup;
 mod navigate;
@@ -50,6 +51,7 @@ use places::*;
 use desktop::*;
 use listing::*;
 use actions::*;
+use undo::*;
 use menus::*;
 use startup::*;
 pub(crate) use navigate::*;
@@ -107,7 +109,7 @@ const WM_DIRSIZE: u32 = WM_APP + 7; // folder-size worker -> UI: wp = Box<(era, 
 const WM_SELECT: u32 = WM_APP + 8; // wp = Box<String>: the row to select once the window is up (started with /select)
 const WM_TAB: u32 = WM_APP + 10; // wp = Box<String>: "folder\0file to select" from another rust-explorer that gave way to this window
 const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
-const WM_JOB: u32 = WM_APP + 5; // jobs.rs worker finished: wp = Box<Option<String>> (the error, if any)
+const WM_JOB: u32 = WM_APP + 5; // jobs.rs worker finished: wp = Box<jobs::JobDone> (the error and optional undo record)
 
 fn row(name: String, m: Option<&fs::Metadata>) -> Row {
     Row { name, dir: m.is_some_and(|m| m.is_dir()), size: m.map_or(0, |m| m.len()), time: m.map_or(0, |m| m.last_write_time()), icon: -1, thumb: -2, hdr: false }
@@ -972,7 +974,7 @@ mod sh {
                 // onto the Recycle Bin icon: into the bin, undoable, like Explorer
                 unsafe { *e = DROPEFFECT_MOVE };
                 self.notify_drop(&o, pt, DROPEFFECT_MOVE);
-                let _ = fileop(self.main as *mut c_void, Op::Delete, &paths, &to);
+                super::undo::delete_to_bin(self.main as *mut c_void, &paths, &to);
                 unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), super::WM_APP, WPARAM(0), LPARAM(0)); }
                 return Ok(());
             }
@@ -993,7 +995,7 @@ mod sh {
             let eff = if copy { DROPEFFECT_COPY } else { DROPEFFECT_MOVE };
             unsafe { *e = eff };
             self.notify_drop(&o, pt, eff);
-            let _ = fileop(self.main as *mut c_void, if copy { Op::Copy } else { Op::Move }, &paths, &to);
+            super::undo::shell_paste(self.main as *mut c_void, !copy, &paths, &to);
             unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), super::WM_APP, WPARAM(0), LPARAM(0)); }
             Ok(())
         }
@@ -1062,7 +1064,7 @@ mod sh {
             let paths: Vec<PathBuf> = to_do(paths, &to, copy).into_iter().filter(|p| !to.starts_with(p)).collect();
             if paths.is_empty() { return Ok(()); }
             unsafe { *e = if copy { DROPEFFECT_COPY } else { DROPEFFECT_MOVE } };
-            let _ = fileop(self.main as *mut c_void, if copy { Op::Copy } else { Op::Move }, &paths, &to);
+            super::undo::shell_paste(self.main as *mut c_void, !copy, &paths, &to);
             unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), WM_APP, WPARAM(0), LPARAM(0)); }
             Ok(())
         }
@@ -1451,9 +1453,9 @@ mod desk {
         if tgt >= 0 && !sel.contains(&(tgt as usize)) {
             let target = ST.with_borrow(|st| st.rows.get(tgt as usize).filter(|r| r.dir || r.name == BIN).map(|r| st.dir.join(&r.name)));
             if let Some(t) = target.filter(|_| !paths.is_empty()) {
-                let op = if is_bin(&t) { sh::Op::Delete } else { sh::Op::Move }; // onto the Recycle Bin icon: into the bin
-                let _ = sh::fileop(h as _, op, &paths, &t);
                 let _ = dir;
+                if is_bin(&t) { delete_to_bin(h, &paths, &t); } // onto the Recycle Bin icon: into the bin
+                else { move_to(h, &paths, &t); }
                 unsafe { PostMessageW(h, WM_APP, 0, 0) }; // reload: the moved icons are gone from here
                 return true;
             }
@@ -1764,10 +1766,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_SELECT => { select_row(&Box::from_raw(wp as *mut String)); 0 }
             shellwin::WM_SHELL_SELECT => { shell_select(h as isize, *Box::from_raw(lp as *mut PathBuf)); 0 }
             WM_JOB => {
-                let err = *Box::from_raw(wp as *mut Option<String>);
+                let done = *Box::from_raw(wp as *mut jobs::JobDone);
+                if let Some(undo) = done.undo { record(undo); }
                 reload(h);
                 ui::status_dirty(h);
-                if let Some(e) = err { MessageBoxW(h, w(&e).as_ptr(), w("WinRust Explorer").as_ptr(), MB_ICONWARNING); }
+                if let Some(e) = done.err { MessageBoxW(h, w(&e).as_ptr(), w("WinRust Explorer").as_ptr(), MB_ICONWARNING); }
                 0
             }
             WM_NAV => {
