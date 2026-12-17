@@ -56,18 +56,18 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
             if w == GetForegroundWindow() { tray_foreground_changed(w, pid); }
             if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() { return; }
             if crate::run::suppressing_stock_start() && crate::run::is_stock_start(w) {
-                let launcher = FindWindowW(wide("rs_launcher").as_ptr(), null());
+                let launcher = crate::run::launcher_hwnd();
+                let prev = APP_FG.get();
+                let valid_prev = !prev.is_null() && IsWindow(prev) != 0 && IsWindowVisible(prev) != 0 && !crate::run::is_stock_start(prev);
                 let target = fly::current_hwnd()
                     .or_else(|| (!launcher.is_null() && IsWindowVisible(launcher) != 0).then_some(launcher))
-                    .unwrap_or_else(|| APP_FG.get());
-                if !target.is_null() && target != w {
-                    let mut tpid = 0;
-                    GetWindowThreadProcessId(target, &mut tpid);
-                    if tpid != 0 {
-                        AllowSetForegroundWindow(tpid);
-                    }
+                    .or_else(|| valid_prev.then_some(prev));
+                if let Some(target) = target && target != w {
+                    crate::run::allow_fg(target);
                     force_fg(target);
                 }
+            } else {
+                APP_FG.set(w);
             }
             island::wake(); // back on top of the newly active app at once
             fs_update(bar); // EVENT_SYSTEM_FOREGROUND: the active button and fullscreen may change
