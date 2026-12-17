@@ -20,6 +20,9 @@ extern crate winrust_common;
 use winrust_common as i18n;
 use winrust_common::style::{Style, card, on_accent, pal, rgb, style, ui_face};
 mod app_icon; // the app-icon size rule, pure so it can be tested on any host
+mod bar_scale; // the bar's size in percent and the gap between icons: pure, tested on the host
+#[allow(dead_code)] // the rules are done and tested; paint / hit / layout do not call them yet
+mod sections; // the six movable sections, their order and sizes: pure, tested on the host
 mod clip;
 mod icon_contrast;
 mod widgets; // the mods' widgets on the bar
@@ -241,8 +244,8 @@ static USAGE: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None); // launche
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount }
-pub(crate) const OPTS: [(Opt, &str); 31] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, BarPct, IconGap }
+pub(crate) const OPTS: [(Opt, &str); 33] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -274,6 +277,8 @@ pub(crate) const OPTS: [(Opt, &str); 31] = [
     (Opt::IndicatorStyle, "topbar-indicator-style.txt"), // the running-app mark: 0 pill, 1 dot, 2 wide line, 3 none
     (Opt::StartGrid, "topbar-start-grid.txt"), // 1: Start shows its apps as a grid of tiles
     (Opt::NoDiscordCount, "topbar-no-discord-count.txt"), // 1: no unread count on Discord's button
+    (Opt::BarPct, "topbar-bar-percent.txt"), // 0: the small / normal / large steps; else the bar's size in percent of the normal bar (50..200)
+    (Opt::IconGap, "topbar-icon-gap.txt"), // 0: the usual 4 px; else the space between the buttons in logical px (2..24)
 ];
 
 thread_local! {

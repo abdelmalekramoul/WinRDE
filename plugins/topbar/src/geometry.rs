@@ -76,10 +76,10 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
     if !fit::keep_natural_widths(opt(Opt::FitContent) != 0, floating_bar()) || vert() {
         return None;
     }
-    let size = i18n::style::bar_size() as usize % 3;
+    let size = bar_class();
     let label_max = sc(160 + [-12, 0, 20][size]);
     let start_left = i18n::style::start_left();
-    let gap = sc(4);
+    let gap = icon_gap();
     let (compact_n, labeled_n) = if show_labels() {
         let n = primary_n();
         BTNS.with_borrow(|buttons| {
@@ -131,7 +131,18 @@ pub(super) fn icon_sc(v: i32) -> i32 {
 
 pub(super) fn bar_h() -> i32 {
     let d = [-6, 0, 8][i18n::style::bar_size() as usize % 3]; // small / normal / large
-    if vert() { sc(60 + d) } else { sc(BAR_H + d) }
+    let pct = opt(Opt::BarPct); // 0: the steps above; else the free size in percent of the normal bar
+    if vert() { sc(bar_scale::bar_px(60, d, pct)) } else { sc(bar_scale::bar_px(BAR_H, d, pct)) }
+}
+
+/// Small / normal / large (0, 1, 2) for everything tuned per bar size: the steps, or the percentage's nearest class.
+pub(super) fn bar_class() -> usize {
+    bar_scale::size_class(i18n::style::bar_size(), opt(Opt::BarPct))
+}
+
+/// The space between two taskbar buttons, in physical px.
+pub(super) fn icon_gap() -> i32 {
+    sc(bar_scale::gap_px(opt(Opt::IconGap)))
 }
 
 pub(super) fn lang_slot() -> i32 {

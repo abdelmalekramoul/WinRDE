@@ -54,8 +54,13 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     for w in ordered {
         let exe = unsafe { exe_of(w) };
         if active && unsafe { file_manager::window(w, &exe) } {
-            if let Some(i) = manager { btns[1 + i].wins.push(w); } else { loose.push(w); }
-            continue;
+            // The pin the bar knows as the file manager takes it. Without one the window used to become a button of its
+            // own even when the user pinned rust-explorer under another shortcut: it now goes through the normal pin
+            // matching below (same exe), and only stays loose when no pin of that program exists.
+            if let Some(i) = manager {
+                btns[1 + i].wins.push(w);
+                continue;
+            }
         }
         let exe = as_pinned_exe(&exe, &explorer, explorer_pinned);
         // pins of one exe (two browser profiles, #132) tell their windows apart by AppUserModelID; a pin without one
@@ -396,7 +401,7 @@ pub(super) fn drag_slot(axis: i32, x0: i32, bw: i32, gap: i32, count: i32, apps_
 }
 
 pub(super) fn layout(w: i32) -> Layout {
-    let gap = sc(4);
+    let mut gap = icon_gap();
     let clock = (w - sc(6) - clock_w(), w - sc(6));
     let power = if power_keys().is_empty() {
         (clock.0, clock.0)
@@ -409,7 +414,7 @@ pub(super) fn layout(w: i32) -> Layout {
     let sl = i18n::style::start_left();
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;
-    let sz_idx = i18n::style::bar_size() as usize % 3;
+    let sz_idx = bar_class();
     if show_labels() {
         let labeled: Vec<bool> = BTNS.with_borrow(|b| b.iter().take(primary_n()).enumerate().map(|(i, b)| i > 0 && !b.wins.is_empty()).collect());
         let (icon_min, icon_max, label_max) = (sc(16), sc(44 + [-6, 0, 8][sz_idx]), sc(160 + [-12, 0, 20][sz_idx]));
@@ -458,6 +463,9 @@ pub(super) fn layout(w: i32) -> Layout {
     let gear_air = if opt(Opt::NoGear) != 0 { 0 } else { sc(GEAR_X.1 + 6) };
     let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
     let room = (apps.0 - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
+    // a wide gap gives way only once the buttons are already at their smallest (16 px), so the usual crowded bar keeps
+    // the gap it always had and a chosen wide gap can never push the row past the tray or make buttons overlap
+    gap = bar_scale::fit_gap(gap, room, group_n, sc(16));
     let bw = if fit_mode() || group_n * (pitch + gap) - gap <= room { pitch } else { (((room + gap) / group_n) - gap).clamp(sc(16), pitch) };
     let group_w = group_n * (bw + gap) - gap;
     // ...but never so far right that the windows' buttons run into the tray: then the whole row shifts left

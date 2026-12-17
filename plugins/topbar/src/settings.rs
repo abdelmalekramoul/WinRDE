@@ -276,6 +276,10 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             let icons: Vec<_> = [50u8, 60, 70, 80, 90, 100].into_iter().map(|v| (v, pct(v))).collect();
             let mut app_icons = vec![(0u32, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动").to_string())];
             app_icons.extend(crate::APP_ICON_SIZES.iter().map(|&v| (v, format!("{v} px"))));
+            let mut bar_pcts = vec![(0u32, t!("Ступени", "Steps", ja: "段階", pt: "Níveis", zh: "档位").to_string())];
+            bar_pcts.extend([70u32, 85, 100, 125, 150, 200].into_iter().map(|v| (v, format!("{v}%"))));
+            let mut icon_gaps = vec![(0u32, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动").to_string())];
+            icon_gaps.extend([2u32, 6, 8, 12, 16, 24].into_iter().map(|v| (v, format!("{v} px"))));
             let texts: Vec<_> = [85u32, 100, 110, 125].into_iter().map(|v| (v, pct(v))).collect();
             let mut rows = vec![
                 head(t!("Положение", "Position", ja: "位置", pt: "Posição", zh: "位置", es: "Posición", tr: "Konum", tw: "位置", ko: "위치")),
@@ -298,6 +302,19 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 choice(t!("Панель", "Bar", ja: "バー", pt: "Barra", zh: "任务栏", es: "Barra", de: "Leiste", fr: "Barre", tr: "Çubuk", tw: "工作列", ko: "작업 표시줄"), &sizes, st::bar_size(), |n| {
                     st::set_bar_size(n);
                     relook(true);
+                }),
+                choice(t!("Размер панели, %", "Bar size, %", ja: "バーのサイズ (%)", pt: "Tamanho da barra, %", zh: "任务栏大小 (%)"), &bar_pcts, crate::opt(Opt::BarPct), |v| {
+                    crate::set_opt(Opt::BarPct, v); // 0 = the steps above; the bar's reserved strip follows
+                    reload_icons();
+                    refresh_buttons();
+                    second::invalidate();
+                    relook(true);
+                }),
+                choice(t!("Расстояние между значками", "Space between icons", ja: "アイコンの間隔", pt: "Espaço entre os ícones", zh: "图标间距"), &icon_gaps, crate::opt(Opt::IconGap), |v| {
+                    crate::set_opt(Opt::IconGap, v); // never below 2 px (bar_scale::gap_px), so icons cannot overlap
+                    refresh_buttons();
+                    second::invalidate();
+                    relook(false);
                 }),
                 toggle(t!("Длина по содержимому", "Length fits the contents", ja: "内容に合わせた幅", pt: "Comprimento conforme o conteúdo", zh: "宽度适应内容", fr: "Longueur selon le contenu"), crate::opt(Opt::FitContent) != 0, || {
                     flip(Opt::FitContent);
