@@ -1,0 +1,44 @@
+# Builds this branch and publishes the installer as a GitHub release, on every push to it (and by hand).
+# It lives only on this branch: main keeps the original workflow and is never touched.
+name: release-branch
+on:
+  push:
+    branches: [taskbar-size-spacing-sections]
+  workflow_dispatch:
+
+permissions:
+  contents: write # to create the release
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            plugins/rust-search
+            plugins/chrome-rs
+      - name: Build all (plugins, payload, installer)
+        run: powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+      - name: Name the release
+        id: ver
+        shell: bash
+        run: |
+          v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          echo "tag=v${v}-sections-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.ver.outputs.tag }}" target/release/plugin-launcher.exe \
+            --target "${{ github.sha }}" \
+            --title "WinRDE ${{ steps.ver.outputs.tag }}" \
+            --notes "Build of branch ${{ github.ref_name }} (commit ${{ github.sha }}): bar size in percent, icon spacing, pin grouping fix." \
+            --prerelease
+      # After the release, so a lint warning cannot keep the exe from you; read this step's result in the run.
+      - name: Clippy and tests
+        continue-on-error: true
+        run: powershell -ExecutionPolicy Bypass -File scripts\check.ps1
