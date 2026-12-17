@@ -259,70 +259,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 }
             }
             LVN_KEYDOWN => {
-                let vk = (*(lp as *const NMLVKEYDOWN)).wVKey as u32;
-                let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
-                let shift = GetKeyState(0x10) < 0; // VK_SHIFT
-                let alt = GetKeyState(VK_MENU as i32) < 0;
-                if desk() && matches!(vk, 0x08 | 0x46 | 0x4D | 0x54 | 0x57 | 0x09 | 0x4C | 0x73) { return 0; } // browsing keys make no sense on the desktop
-                let (list, dir, paths) = selected();
-                match vk {
-                    0x08 => if let Some(p) = up_target(&dir) { load(h, p) },
-                    0x1B if jobs::busy() => { jobs::cancel(); return 0; } // Esc stops packing / unpacking
-                    0x2E if !paths.is_empty() && !in_zip() => { let _ = sh::fileop(h, if shift { sh::Op::Erase } else { sh::Op::Delete }, &paths, &dir); }
-                    // Space: a quick look. Pictures open in photoview, videos / text / anything else in its default app
-                    0x20 if !desk() => if let Some(p) = paths.first().filter(|p| p.is_file()) { activate(h, p.clone(), false); },
-                    0x71 if !this_pc(&dir) && !in_zip() => {
-                        let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
-                        if i >= 0 { put(list, LVM_EDITLABELW, i as usize, 0); }
-                        return 0; // a reload would close the box
-                    }
-                    0x46 if ctrl => { search_focus(); return 0; } // Ctrl+F: address bar in search mode
-                    0x73 | 0x4C if vk == 0x73 || ctrl => { // F4 / Ctrl+L: address bar
-                        let edit = ST.with_borrow(|st| st.edit);
-                        ShowWindow(edit, SW_SHOW);
-                        SetFocus(edit);
-                        put(edit, EM_SETSEL, 0, -1);
-                        return 0;
-                    }
-                    0x5D if !desk() && !paths.is_empty() => item_menu(h, &dir, &paths, None),
-                    0x43 if ctrl && shift && !alt && !paths.is_empty() => {
-                        // Ctrl+Shift+C: Copy as path, matching Windows Explorer's quoted CRLF format (#610, #615)
-                        let _ = sh::clip_text(h, &path_text(&paths));
-                        return 0;
-                    }
-                    0x43 | 0x58 if ctrl && !paths.is_empty() => { // from a zip: real files in the temp folder, and only a copy (nothing can be cut out of an archive)
-                        match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, vk == 0x58 && !in_zip()); } Err(e) => warn(h, &e) }
-                        return 0;
-                    }
-                    0x41 if ctrl => { // Ctrl+A: select all (state mask LVIS_SELECTED, item -1 = every row)
-                        let mut it: LVITEMW = std::mem::zeroed();
-                        it.stateMask = LVIS_SELECTED;
-                        it.state = LVIS_SELECTED;
-                        put(list, LVM_SETITEMSTATE, usize::MAX, &it as *const _ as isize);
-                        return 0;
-                    }
-                    0x56 if ctrl && !this_pc(&dir) => paste(h, &dir),
-                    // Ctrl+N: another tab, like the + button; Ctrl+Shift+N (and Ctrl+N on the desktop, which has no tabs): a new
-                    // folder with its name box open, as in Explorer
-                    0x4E if ctrl && !shift && !desk() && !this_pc(&dir) => tab_new(),
-                    0x4E if ctrl && !this_pc(&dir) => {
-                        let made = new_entry(&dir, t!("Новая папка", "New folder", ja: "新しいフォルダー", pt: "Nova pasta", zh: "新建文件夹", es: "Nueva carpeta", de: "Neuer Ordner", fr: "Nouveau dossier", tr: "Yeni klasör", tw: "新增資料夾"), true);
-                        reload(h);
-                        rename_new(made);
-                        return 0;
-                    }
-                    0x48 if ctrl => { SHOW_HIDDEN.fetch_xor(true, Relaxed); } // Ctrl+H: hidden files
-                    0x74 => if showing_drives() { ui::nav_refresh(); }, // F5: reload below
-                    0x4D if ctrl => { toggle_view(h); return 0; } // Ctrl+M: details <-> thumbnails
-                    0x54 if ctrl => tab_new(),
-                    0x09 if ctrl => {
-                        let next = ST.with_borrow(|st| (st.active + 1) % st.tabs.len());
-                        tab_select(h, next);
-                        return 0;
-                    }
-                    _ => return 0,
-                }
-                reload(h);
+                return 0; // handled in the message loop via handle_list_key
             }
             LVN_BEGINLABELEDITW => {
                 if showing_drives() { return 1; }

@@ -138,6 +138,7 @@ enum Cmd {
     InstallPicked,
     PickUpdate(String),
     Wallpaper,
+    OpenShortcuts(Option<&'static str>),
     DefaultApps,
 }
 
@@ -211,13 +212,14 @@ enum Prompt {
 thread_local! { static APP: RefCell<App> = RefCell::new(App::default()) }
 
 /// Words that select each page, in the order of `pages()`.
-const PAGE_KEYS: [&[&str]; 10] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["update"], &["personal", "color", "theme"], &["contextmenu", "rightclick"], &["about"]];
+const PAGE_KEYS: [&[&str]; 11] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["update"], &["personal", "color", "theme"], &["contextmenu", "rightclick"], &["shortcut", "hotkey", "keyboard"], &["about"]];
 
 const NET_PAGE: usize = 3;
 const BT_PAGE: usize = 4;
 const APPS_PAGE: usize = 5;
 const WU_PAGE: usize = 6;
 const MENU_PAGE: usize = 8;
+const SHORTCUTS_PAGE: usize = 9;
 
 thread_local! { static EXPANDED: RefCell<Option<String>> = const { RefCell::new(None) } } // the adapter whose details show
 thread_local! { static RADIO: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) } }
@@ -243,7 +245,7 @@ struct Theme {
 use winrust_common::style::rgb;
 
 /// Icon and tile colour of each page, in the order of `pages()` (the coloured squares of macOS' System Settings).
-const ICONS: [(&str, u32); 10] = [
+const ICONS: [(&str, u32); 11] = [
     ("\u{E7F4}", rgb(10, 132, 255)),
     ("\u{E767}", rgb(255, 55, 95)),
     ("\u{E7E8}", rgb(48, 209, 88)),
@@ -253,6 +255,7 @@ const ICONS: [(&str, u32); 10] = [
     ("\u{E895}", rgb(52, 199, 89)),
     ("\u{E771}", rgb(191, 90, 242)),
     ("\u{E8FD}", rgb(255, 159, 10)),
+    ("\u{E765}", rgb(50, 173, 230)),
     ("\u{E946}", rgb(142, 142, 147)),
 ];
 
@@ -308,6 +311,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             winrust_common::style::reload(); // the style changed in the topbar menu: repaint in it
             frame(hwnd);
             InvalidateRect(hwnd, null(), 0);
+            return 0;
+        }
+        if msg == winrust_common::shortcuts::msg() {
+            winrust_common::shortcuts::reload();
+            if APP.with_borrow(|a| a.page == SHORTCUTS_PAGE) {
+                refresh_page(hwnd);
+            } else {
+                InvalidateRect(hwnd, null(), 0);
+            }
             return 0;
         }
         match msg {
@@ -579,7 +591,8 @@ mod tests {
         assert_eq!(os_name("Windows 10 Pro", 26100), "Windows 11 Pro");
         assert_eq!(os_name("Windows 10 Pro", 19045), "Windows 10 Pro");
         assert_eq!(gb(16 << 30), "16.0 GB");
-        assert_eq!((page_for("ms-settings:about"), page_for("more"), page_for("ms-settings:display"), page_for("")), (9, 0, 0, 0));
+        assert_eq!((page_for("ms-settings:about"), page_for("more"), page_for("ms-settings:display"), page_for("")), (10, 0, 0, 0));
+        assert_eq!(page_for("ms-settings:shortcuts"), SHORTCUTS_PAGE);
         assert_eq!((page_for("ms-settings:sound"), page_for("ms-settings:personalization-colors")), (1, 7));
         assert_eq!((page_for("bluetooth"), page_for("apps"), page_for("update"), page_for("network")), (BT_PAGE, APPS_PAGE, WU_PAGE, NET_PAGE));
         assert_eq!((page_for("ms-settings:powersleep"), page_for("ms-settings:storagesense")), (2, 2));

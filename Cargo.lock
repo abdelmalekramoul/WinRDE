@@ -518,7 +518,6 @@ version = "0.1.0"
 dependencies = [
  "embed-resource",
  "windows-sys",
- "winrust-common",
 ]
 
 [[package]]
@@ -570,6 +569,15 @@ version = "0.1.0"
 dependencies = [
  "embed-resource",
  "windows",
+ "windows-sys",
+ "winrust-common",
+]
+
+[[package]]
+name = "rust-shortcuts"
+version = "0.1.0"
+dependencies = [
+ "embed-resource",
  "windows-sys",
  "winrust-common",
 ]

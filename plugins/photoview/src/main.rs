@@ -281,36 +281,56 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 title(hwnd);
                 0
             }
-            WM_KEYDOWN => {
-                match wp as u16 {
-                    VK_ESCAPE => {
-                        DestroyWindow(hwnd);
+            m if m == winrust_common::shortcuts::msg() => {
+                winrust_common::shortcuts::reload();
+                0
+            }
+            WM_KEYDOWN | WM_SYSKEYDOWN => {
+                use winrust_common::shortcuts::{current_mods, get, Action};
+                let (vk, mods) = (wp as u32, current_mods());
+                let is = |a: Action| get(a).matches(mods, vk);
+                if vk == VK_ESCAPE as u32 && mods == 0 {
+                    DestroyWindow(hwnd);
+                } else if is(Action::PhotoNext) {
+                    go(hwnd, |i, n| (i + 1).min(n.saturating_sub(1)));
+                } else if is(Action::PhotoPrev) {
+                    go(hwnd, |i, _| i.saturating_sub(1));
+                } else if is(Action::PhotoDelete) {
+                    delete_current(hwnd);
+                } else if is(Action::PhotoActualSize) || is(Action::PhotoFit) {
+                    let one = is(Action::PhotoActualSize);
+                    APP.with_borrow_mut(|a| (a.zoom, a.off) = (if one { Some(1.0) } else { None }, (0.0, 0.0)));
+                    InvalidateRect(hwnd, null(), 0);
+                    title(hwnd);
+                } else if mods == 0 {
+                    // the fixed extras that no configured shortcut has taken
+                    let taken = |k: u32| winrust_common::shortcuts::snapshot().iter().any(|s| s.matches(0, k));
+                    match wp as u16 {
+                        VK_SPACE | VK_NEXT if !taken(vk) => go(hwnd, |i, n| (i + 1).min(n.saturating_sub(1))),
+                        VK_BACK | VK_PRIOR if !taken(vk) => go(hwnd, |i, _| i.saturating_sub(1)),
+                        VK_HOME => go(hwnd, |_, _| 0),
+                        VK_END => go(hwnd, |_, n| n.saturating_sub(1)),
+                        0x52 if !taken(vk) => {
+                            // R: a quarter turn right (Shift: left); the view fits again
+                            let cw = GetKeyState(VK_SHIFT as i32) >= 0;
+                            APP.with_borrow_mut(|a| {
+                                if let Some(i) = a.img.as_ref() {
+                                    a.img = Some(decode::turned(i, cw));
+                                    a.img_gen = a.img_gen.wrapping_add(1);
+                                    (a.zoom, a.off) = (None, (0.0, 0.0));
+                                    a.small.clear();
+                                }
+                            });
+                            InvalidateRect(hwnd, null(), 0);
+                            title(hwnd);
+                        }
+                        k if k == b'0' as u16 && !taken(vk) => {
+                            APP.with_borrow_mut(|a| (a.zoom, a.off) = (None, (0.0, 0.0)));
+                            InvalidateRect(hwnd, null(), 0);
+                            title(hwnd);
+                        }
+                        _ => {}
                     }
-                    VK_RIGHT | VK_SPACE | VK_NEXT => go(hwnd, |i, n| (i + 1).min(n.saturating_sub(1))),
-                    VK_LEFT | VK_BACK | VK_PRIOR => go(hwnd, |i, _| i.saturating_sub(1)),
-                    VK_HOME => go(hwnd, |_, _| 0),
-                    VK_END => go(hwnd, |_, n| n.saturating_sub(1)),
-                    VK_DELETE => delete_current(hwnd),
-                    0x52 => {
-                        // R: a quarter turn right (Shift: left); the view fits again
-                        let cw = GetKeyState(VK_SHIFT as i32) >= 0;
-                        APP.with_borrow_mut(|a| {
-                            if let Some(i) = a.img.as_ref() {
-                                a.img = Some(decode::turned(i, cw));
-                                a.img_gen = a.img_gen.wrapping_add(1);
-                                (a.zoom, a.off) = (None, (0.0, 0.0));
-                                a.small.clear();
-                            }
-                        });
-                        InvalidateRect(hwnd, null(), 0);
-                        title(hwnd);
-                    }
-                    k if k == b'1' as u16 || k == b'F' as u16 || k == b'0' as u16 => {
-                        APP.with_borrow_mut(|a| (a.zoom, a.off) = (if k == b'1' as u16 { Some(1.0) } else { None }, (0.0, 0.0)));
-                        InvalidateRect(hwnd, null(), 0);
-                        title(hwnd);
-                    }
-                    _ => {}
                 }
                 0
             }

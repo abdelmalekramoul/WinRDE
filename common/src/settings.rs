@@ -309,6 +309,7 @@ fn own_page(uri: &str) -> Option<&'static str> {
         "ms-settings:appsfeatures" => Some("apps"),
         "ms-settings:windowsupdate" => Some("update"),
         "ms-settings:about" => Some("about"),
+        "ms-settings:shortcuts" | "ms-settings:keyboardshortcuts" => Some("shortcuts"),
         _ => None,
     }
 }
@@ -369,6 +370,7 @@ mod tests {
         assert_eq!(own_page("ms-settings:bluetooth"), Some("bluetooth"));
         assert_eq!(own_page("ms-settings:network-mobilehotspot"), Some("network"));
         assert_eq!(own_page("ms-settings:windowsupdate"), Some("update"));
+        assert_eq!(own_page("ms-settings:shortcuts"), Some("shortcuts"));
         assert_eq!(own_page("ms-settings:easeofaccess"), None);
         assert_eq!(own_page("ms-settings:sound; calc"), None);
     }

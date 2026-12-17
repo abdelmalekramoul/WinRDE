@@ -27,6 +27,7 @@ pub mod proc;
 pub mod reg;
 pub mod search;
 pub mod settings;
+pub mod shortcuts;
 pub mod style;
 pub mod tables;
 pub mod utf16;

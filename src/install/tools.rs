@@ -68,6 +68,10 @@ pub(crate) fn st_dir() -> PathBuf {
     program_files().join("rust-settings")
 }
 
+pub(crate) fn ks_dir() -> PathBuf {
+    program_files().join("rust-shortcuts")
+}
+
 pub(crate) fn pu_dir() -> PathBuf {
     program_files().join("purge")
 }
@@ -249,6 +253,15 @@ pub(crate) fn st_uninstall() -> Result<(), String> {
             let _ = run("reg", &["delete", blocked, "/v", id, "/f"]);
         }
     }
+    Ok(())
+}
+
+pub(crate) fn ks_install() -> Result<(), String> {
+    tool_install("rust-shortcuts.exe", &ks_dir(), Some("WinRust Shortcuts"))
+}
+
+pub(crate) fn ks_uninstall() -> Result<(), String> {
+    tool_remove("rust-shortcuts.exe", &ks_dir(), Some("WinRust Shortcuts"));
     Ok(())
 }
 

@@ -403,7 +403,11 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 DestroyWindow(WIN.get()); // an action on the windows: this one gets out of the way, as the menu did
                 tile_windows();
             })
-            .hint("Ctrl+Alt+T"),
+            .hint(i18n::shortcuts::get(i18n::shortcuts::Action::BarTile).display()),
+            Row::new(t!("Горячие клавиши…", "Keyboard shortcuts…", ja: "キーボード ショートカット…", pt: "Atalhos de teclado…", zh: "快捷键设置…"), Kind::Action, |_| {
+                let _ = i18n::shortcuts::open_tool(None);
+            })
+            .hint("›"),
             head(t!("Несколько мониторов", "Several monitors", ja: "複数のモニター", pt: "Vários monitores", zh: "多显示器", es: "Varios monitores", de: "Mehrere Monitore", fr: "Plusieurs écrans", tr: "Birden çok ekran", tw: "多顯示器", ko: "다중 모니터")),
             toggle(t!("Панель на каждом мониторе", "A bar on every monitor", ja: "すべてのモニターにバー", pt: "Uma barra em cada monitor", zh: "每个显示器都有任务栏", es: "Una barra en cada monitor", de: "Eine Leiste auf jedem Monitor", fr: "Une barre sur chaque écran", tr: "Her ekranda bir çubuk", tw: "每個顯示器都顯示工作列", ko: "모든 모니터에 작업 표시줄 표시"), second::enabled(), || {
                 second::set_enabled(!second::enabled());

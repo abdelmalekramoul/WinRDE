@@ -65,6 +65,16 @@ fn net_selftest(out: &str) {
     let _ = std::fs::write(out, report.unwrap_or_else(|e| tf!("ОШИБКА: {e}", "ERROR: {e}", ja: "エラー: {e}", pt: "ERRO: {e}", zh: "错误：{e}", de: "FEHLER: {e}", fr: "ERREUR : {e}", tr: "HATA: {e}", tw: "錯誤：{e}")));
 }
 
+/// (Re)registers the global "show the task manager" hotkey from the shortcut settings (none = off).
+fn sync_hotkey(hwnd: winapi::shared::windef::HWND) {
+    use winrust_common::shortcuts::{get, Action};
+    unsafe { UnregisterHotKey(hwnd, 1) };
+    let s = get(Action::TaskmgrToggle);
+    if !s.is_none() {
+        unsafe { RegisterHotKey(hwnd, 1, s.mods | 0x4000 /* MOD_NOREPEAT */, s.vk) };
+    }
+}
+
 fn xy(l: isize) -> (i32, i32) {
     ((l & 0xFFFF) as i16 as i32, ((l >> 16) & 0xFFFF) as i16 as i32)
 }
@@ -262,9 +272,10 @@ fn main() {
     }
     app.tick();
 
-    // горячая клавиша Ctrl+Alt+T
+    // global hotkey (default Ctrl+Alt+T), changeable in rust-shortcuts
     let hwnd = app.win.handle.hwnd().unwrap();
-    unsafe { RegisterHotKey(hwnd, 1, (MOD_CONTROL | MOD_ALT) as u32, b'T' as u32) };
+    sync_hotkey(hwnd);
+    winrust_common::shortcuts::allow_broadcast(hwnd as _); // this window may be elevated
 
     // второй запуск присылает это сообщение: показать окно вместо второго диспетчера задач
     let activate_msg = single::activate_message();
@@ -317,7 +328,7 @@ fn main() {
                 a.on_wheel(((w >> 16) & 0xFFFF) as i16);
                 Some(0)
             }
-            WM_KEYDOWN => {
+            WM_KEYDOWN | WM_SYSKEYDOWN => {
                 a.on_key(hwnd, w as u32);
                 None
             }
@@ -332,6 +343,11 @@ fn main() {
                 winapi::um::wingdi::SetBkColor(w as _, th.panel.c());
                 Some(a.edit_brush.get())
             },
+            m if m == winrust_common::shortcuts::msg() => {
+                winrust_common::shortcuts::reload();
+                sync_hotkey(hwnd);
+                Some(0)
+            }
             WM_HOTKEY if w == 1 => {
                 a.show_window();
                 Some(0)

@@ -21,7 +21,7 @@
 #![windows_subsystem = "windows"]
 use std::{cell::RefCell, env, fs, os::windows::fs::MetadataExt, path::{Path, PathBuf}, ptr, sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}};
 use winrust_common::{t, tf, THIS_PC, is_this_pc_address};
-use windows_sys::Win32::{Foundation::*, Graphics::Gdi::{GetStockObject, InvalidateRect, ScreenToClient}, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::{GetCapture, GetKeyState, IsWindowEnabled, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT}, Shell::*, WindowsAndMessaging::*}};
+use windows_sys::Win32::{Foundation::*, Graphics::Gdi::{GetStockObject, InvalidateRect, ScreenToClient}, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::{GetCapture, GetKeyState, IsWindowEnabled, ReleaseCapture, SetCapture, SetFocus}, Shell::*, WindowsAndMessaging::*}};
 
 mod handlers;
 use handlers::*;
@@ -1644,6 +1644,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             if desk() { InvalidateRect(h, ptr::null(), 1); } else { ui::restyle(h); }
             return 0;
         }
+        if m == winrust_common::shortcuts::msg() {
+            winrust_common::shortcuts::reload();
+            return 0;
+        }
         match m {
             WM_CREATE => on_create(h),
             WM_DPICHANGED => {
@@ -1964,18 +1968,29 @@ fn main() {
         let mut msg = std::mem::zeroed();
         while GetMessageW(&mut msg, 0 as _, 0, 0) > 0 {
             // Before translating or dispatching to the focused child: the list, address/search
-            // edit and navigation all share this shortcut, but owned dialogs have their own root.
-            if msg.message == WM_KEYDOWN && msg.wParam == b'W' as usize
+            // edit and navigation all share the close-tab shortcut, but owned dialogs have their own root.
+            if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN)
                 && !browser.is_null() && GetAncestor(msg.hwnd, GA_ROOT) == browser && IsWindowEnabled(browser) != 0
-                && GetKeyState(VK_CONTROL as i32) < 0
-                && [VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN].into_iter().all(|vk| GetKeyState(vk as i32) >= 0)
             {
-                if msg.lParam & (1 << 30) == 0 { tab_close(browser); } // only the first key-down, never auto-repeat
-                continue;
+                let mods = winrust_common::shortcuts::current_mods();
+                if winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerCloseTab).matches(mods, msg.wParam as u32) {
+                    if msg.lParam & (1 << 30) == 0 { tab_close(browser); }
+                    continue;
+                }
             }
             if desk() && desk::context_key(&msg) { continue; }
-            // Alt+Left / Right / Up / Enter arrive as WM_SYSKEYDOWN at the list, which never reports them: handle them here
-            if msg.message == WM_SYSKEYDOWN && !desk() {
+            let list = ST.with_borrow(|st| st.list);
+            if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) && msg.hwnd == list {
+                let mods = winrust_common::shortcuts::current_mods();
+                if handle_list_key(GetAncestor(msg.hwnd, GA_ROOT), msg.wParam as u32, mods) {
+                    continue;
+                }
+                if msg.message == WM_SYSKEYDOWN && !desk() && msg.wParam == 0x26 {
+                    PostMessageW(GetAncestor(msg.hwnd, GA_ROOT), WM_NAV, 4, 0);
+                    continue;
+                }
+            } else if msg.message == WM_SYSKEYDOWN && !desk() {
+                // Alt+Left / Right / Up / Enter arrive as WM_SYSKEYDOWN at the list, which never reports them: handle them here
                 let act = match msg.wParam { 0x25 => 1, 0x27 => 2, 0x0D => 3, 0x26 => 4, _ => 0 };
                 if act != 0 { PostMessageW(GetAncestor(msg.hwnd, GA_ROOT), WM_NAV, act, 0); continue; }
             }
@@ -1985,6 +2000,131 @@ fn main() {
     }
 }
 
+/// Handles configurable shortcuts and fixed list keys for the file list. Returns true when consumed.
+unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
+    use winrust_common::shortcuts::{self as sc, get, Action};
+    if sc::is_modifier_vk(vk) {
+        return false;
+    }
+    let is = |a: Action| get(a).matches(mods, vk);
+    if vk == 0x1B && jobs::busy() {
+        jobs::cancel();
+        return true;
+    }
+    let (list, dir, paths) = selected();
+    if !desk() {
+        if is(Action::ExplorerParent) {
+            if let Some(p) = up_target(&dir) { load(h, p); }
+            return true;
+        }
+        if is(Action::ExplorerQuickLook) {
+            if let Some(p) = paths.first().filter(|p| p.is_file()) { unsafe { activate(h, p.clone(), false) }; }
+            return true;
+        }
+        if is(Action::ExplorerSearch) {
+            search_focus();
+            return true;
+        }
+        let f4_free = !sc::ALL.iter().any(|&a| a.tool() == sc::Tool::Explorer && get(a).matches(0, 0x73));
+        if is(Action::ExplorerAddress) || (vk == 0x73 && mods == 0 && f4_free) {
+            let edit = ST.with_borrow(|st| st.edit);
+            unsafe { ShowWindow(edit, SW_SHOW); SetFocus(edit); }
+            put(edit, EM_SETSEL, 0, -1);
+            return true;
+        }
+        if is(Action::ExplorerToggleView) {
+            toggle_view(h);
+            return true;
+        }
+        if is(Action::ExplorerNewTab) {
+            tab_new();
+            reload(h);
+            return true;
+        }
+        if is(Action::ExplorerCloseTab) {
+            tab_close(h);
+            return true;
+        }
+        if is(Action::ExplorerNextTab) {
+            let next = ST.with_borrow(|st| (st.active + 1) % st.tabs.len());
+            tab_select(h, next);
+            return true;
+        }
+        if is(Action::ExplorerBack) {
+            unsafe { PostMessageW(h, WM_NAV, 1, 0) };
+            return true;
+        }
+        if is(Action::ExplorerForward) {
+            unsafe { PostMessageW(h, WM_NAV, 2, 0) };
+            return true;
+        }
+    }
+    if is(Action::ExplorerProperties) {
+        unsafe { PostMessageW(h, WM_NAV, 3, 0) };
+        return true;
+    }
+    if is(Action::ExplorerRename) {
+        if !this_pc(&dir) && !in_zip() {
+            let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
+            if i >= 0 { put(list, LVM_EDITLABELW, i as usize, 0); }
+        }
+        return true;
+    }
+    if is(Action::ExplorerNewFolder) {
+        if !this_pc(&dir) && !in_zip() {
+            let made = new_entry(&dir, t!("Новая папка", "New folder", ja: "新しいフォルダー", pt: "Nova pasta", zh: "新建文件夹", es: "Nueva carpeta", de: "Neuer Ordner", fr: "Nouveau dossier", tr: "Yeni klasör", tw: "新增資料夾"), true);
+            reload(h);
+            rename_new(made);
+        }
+        return true;
+    }
+    if is(Action::ExplorerToggleHidden) {
+        SHOW_HIDDEN.fetch_xor(true, Relaxed);
+        reload(h);
+        return true;
+    }
+    if is(Action::ExplorerRefresh) {
+        if showing_drives() { ui::nav_refresh(); }
+        reload(h);
+        return true;
+    }
+    if (mods == 0 || mods == sc::MOD_SHIFT) && vk == 0x2E && !paths.is_empty() && !in_zip() {
+        let _ = sh::fileop(h, if mods & sc::MOD_SHIFT != 0 { sh::Op::Erase } else { sh::Op::Delete }, &paths, &dir);
+        reload(h);
+        return true;
+    }
+    if mods == 0 && vk == 0x5D && !desk() && !paths.is_empty() {
+        item_menu(h, &dir, &paths, None);
+        reload(h);
+        return true;
+    }
+    if mods == (sc::MOD_CONTROL | sc::MOD_SHIFT) && vk == 0x43 && !paths.is_empty() {
+        let _ = sh::clip_text(h, &path_text(&paths));
+        return true;
+    }
+    if mods == sc::MOD_CONTROL {
+        match vk {
+            0x43 | 0x58 if !paths.is_empty() => {
+                match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, vk == 0x58 && !in_zip()); } Err(e) => warn(h, &e) }
+                return true;
+            }
+            0x41 => {
+                let mut it: LVITEMW = unsafe { std::mem::zeroed() };
+                it.stateMask = LVIS_SELECTED;
+                it.state = LVIS_SELECTED;
+                put(list, LVM_SETITEMSTATE, usize::MAX, &it as *const _ as isize);
+                return true;
+            }
+            0x56 if !this_pc(&dir) => {
+                paste(h, &dir);
+                reload(h);
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
+}
 #[cfg(test)]
 mod tests {
     #[test]

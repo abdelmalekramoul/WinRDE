@@ -292,20 +292,25 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 up(hwnd);
                 0
             }
-            WM_KEYDOWN => {
-                match wp as u16 {
-                    VK_ESCAPE => {
-                        DestroyWindow(hwnd);
+            m if m == winrust_common::shortcuts::msg() => {
+                winrust_common::shortcuts::reload();
+                0
+            }
+            WM_KEYDOWN | WM_SYSKEYDOWN => {
+                use winrust_common::shortcuts::{current_mods, get, Action};
+                let (vk, mods) = (wp as u32, current_mods());
+                let is = |a: Action| get(a).matches(mods, vk);
+                if vk == VK_ESCAPE as u32 && mods == 0 {
+                    DestroyWindow(hwnd);
+                } else if is(Action::DiskUp) {
+                    up(hwnd);
+                } else if is(Action::DiskRefresh) {
+                    rescan(hwnd, APP.with_borrow(|a| a.drive));
+                } else if is(Action::DiskNextDrive) {
+                    let (d, all) = (APP.with_borrow(|a| a.drive), fixed_drives());
+                    if let Some(n) = all.iter().position(|&c| c == d) {
+                        rescan(hwnd, all[(n + 1) % all.len()]);
                     }
-                    VK_BACK => up(hwnd),
-                    VK_F5 => rescan(hwnd, APP.with_borrow(|a| a.drive)),
-                    VK_TAB => {
-                        let (d, all) = (APP.with_borrow(|a| a.drive), fixed_drives());
-                        if let Some(n) = all.iter().position(|&c| c == d) {
-                            rescan(hwnd, all[(n + 1) % all.len()]);
-                        }
-                    }
-                    _ => {}
                 }
                 0
             }
@@ -399,6 +404,7 @@ fn main() {
         RegisterClassW(&wc);
         let p = winrust_common::place::centered(1280, 800);
         let hwnd = CreateWindowExW(0, class.as_ptr(), wide("WinRust Disk").as_ptr(), WS_OVERLAPPEDWINDOW | WS_VISIBLE, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
+        winrust_common::shortcuts::allow_broadcast(hwnd); // runs elevated, the settings program does not
         title_bar(hwnd);
         rescan(hwnd, drive);
         let mut m: MSG = std::mem::zeroed();

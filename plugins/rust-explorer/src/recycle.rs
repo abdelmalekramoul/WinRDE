@@ -4,7 +4,7 @@
 #![allow(unsafe_op_in_unsafe_fn)] // Win32 calls throughout, as in main.rs
 use super::{icon_of, menu, put, size_text, ui, w, warn, SORT_ASC, SORT_COL};
 use std::{cell::{Cell, RefCell}, fs, io, path::{Path, PathBuf}, ptr, sync::atomic::Ordering::Relaxed};
-use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, Input::KeyboardAndMouse::{GetFocus, GetKeyState, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_CONTROL}, Shell::*, WindowsAndMessaging::*}};
+use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, Input::KeyboardAndMouse::{GetFocus, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT}, Shell::*, WindowsAndMessaging::*}};
 use winrust_common::{style::mix, t, tf};
 
 #[derive(Clone)]
@@ -620,18 +620,27 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                     apply(h);
                     InvalidateRect(put(list, LVM_GETHEADER, 0, 0) as HWND, ptr::null(), 0);
                 }
-                LVN_KEYDOWN => match (*(lp as *const NMLVKEYDOWN)).wVKey {
-                    0x2E => command(h, DELETE),
-                    0x0D => command(h, RESTORE),
-                    0x74 => reload(h), // F5
-                    0x46 if GetKeyState(VK_CONTROL as i32) < 0 => { SetFocus(EDIT.get()); }
-                    0x41 if GetKeyState(VK_CONTROL as i32) < 0 => {
-                        let mut all: LVITEMW = std::mem::zeroed();
-                        (all.stateMask, all.state) = (LVIS_SELECTED, LVIS_SELECTED);
-                        put(list, LVM_SETITEMSTATE, usize::MAX, &all as *const _ as isize);
+                LVN_KEYDOWN => {
+                    use winrust_common::shortcuts::{current_mods, get, Action};
+                    let vk = (*(lp as *const NMLVKEYDOWN)).wVKey as u32;
+                    let mods = current_mods();
+                    if get(Action::ExplorerRefresh).matches(mods, vk) {
+                        reload(h);
+                    } else if get(Action::ExplorerSearch).matches(mods, vk) {
+                        SetFocus(EDIT.get());
+                    } else {
+                        match vk {
+                            0x2E => command(h, DELETE),
+                            0x0D => command(h, RESTORE),
+                            0x41 if mods == winrust_common::shortcuts::MOD_CONTROL => {
+                                let mut all: LVITEMW = std::mem::zeroed();
+                                (all.stateMask, all.state) = (LVIS_SELECTED, LVIS_SELECTED);
+                                put(list, LVM_SETITEMSTATE, usize::MAX, &all as *const _ as isize);
+                            }
+                            _ => {}
+                        }
                     }
-                    _ => {}
-                },
+                }
                 NM_RCLICK if !selected().is_empty() => {
                     let pm = CreatePopupMenu();
                     menu::item(pm, RESTORE, "\u{E7A7}", label(RESTORE), false);
