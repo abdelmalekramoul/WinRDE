@@ -896,6 +896,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     BUTTON_DRAG.set(Some(ButtonDrag { button, start_x: x, start_y: y, moved: false, grab, cur_x: x }));
                     SetCapture(hwnd);
                     hide_tip(hwnd);
+                    thumbs::hide_preview();
                     press(h);
                     InvalidateRect(hwnd, null(), 0);
                     return 0;
