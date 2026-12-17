@@ -562,7 +562,7 @@ pub fn close() {
         GHOST.set((h, now_ms(), FIN.get()));
         KillTimer(h, 1);
         KillTimer(h, 2);
-        SetTimer(h, 3, 15, None);
+        SetTimer(h, 3, 4, None);
     }
 }
 
@@ -777,10 +777,13 @@ pub fn toggle(k: Kind) {
             RedrawWindow(hw, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
         }
         force_fg(hw);
+        if k == Kind::Start {
+            T0.set(now_ms());
+        }
         if matches!(k, Kind::Quick | Kind::Wifi | Kind::Cal) {
             SetTimer(hw, 1, 1000, None);
         }
-        SetTimer(hw, 3, 15, None);
+        SetTimer(hw, 3, 4, None);
     }
 }
 
