@@ -386,7 +386,7 @@ unsafe fn paint(hwnd: HWND) {
                 let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
                 app_mark(dc, RECT { left: x + (bw - pw) / 2, top: bot - sc(4), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, bw, &b.wins, col, act || att, false);
             } else {
-                let isz = icon_px().min(bw - sc(6));
+                let isz = icon_px().min(bw - sc(6)).min((bot - top - sc(4)).max(sc(4))); // a thin bar shrinks the icon with it
                 task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - sc(2), isz, att, &b.wins);
                 if !away && !b.wins.is_empty() {
                     let pw = if act { sc(18) } else { sc(6) };

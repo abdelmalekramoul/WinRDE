@@ -274,12 +274,14 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             let delays: Vec<_> = [500u32, 1000, 2000, 5000].into_iter().map(|ms| (ms, tf!("{} с", "{} s", ja: "{} 秒", pt: "{} s", zh: "{} 秒", tr: "{} sn", tw: "{} 秒", ko: "{}초", ms as f32 / 1000.0))).collect();
             let sizes: Vec<_> = (0..3u8).map(|n| (n, size_name(n).to_string())).collect();
             let icons: Vec<_> = [50u8, 60, 70, 80, 90, 100].into_iter().map(|v| (v, pct(v))).collect();
-            let mut app_icons = vec![(0u32, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动").to_string())];
-            app_icons.extend(crate::APP_ICON_SIZES.iter().map(|&v| (v, format!("{v} px"))));
             // "free" controls: − / the value / + / back to automatic, one click = 5 % (bar) or 1 px (gap)
             let auto = t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动").to_string();
             let bar_now = crate::opt(Opt::BarPct);
             let bar_ctl = [(0u8, "−".to_string()), (1, if bar_now == 0 { t!("Ступени", "Steps", ja: "段階", pt: "Níveis", zh: "档位").to_string() } else { format!("{bar_now}%") }), (2, "+".to_string()), (3, auto.clone())];
+            let icon_now = crate::opt(Opt::AppIconPx);
+            let icon_ctl = [(0u8, "−".to_string()), (1, if icon_now == 0 { auto.clone() } else { format!("{icon_now} px") }), (2, "+".to_string()), (3, auto.clone())];
+            let btn_now = crate::opt(Opt::BtnW);
+            let btn_ctl = [(0u8, "−".to_string()), (1, if btn_now == 0 { auto.clone() } else { format!("{btn_now} px") }), (2, "+".to_string()), (3, auto.clone())];
             let gap_now = crate::opt(Opt::IconGap);
             let gap_ctl = [(0u8, "−".to_string()), (1, if gap_now == 0 { auto.clone() } else { format!("{gap_now} px") }), (2, "+".to_string()), (3, auto.clone())];
             let texts: Vec<_> = [85u32, 100, 110, 125].into_iter().map(|v| (v, pct(v))).collect();
@@ -333,9 +335,21 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     reload_icons();
                     relook(false);
                 }),
-                choice(t!("Значки программ", "App icons", ja: "アプリのアイコン", pt: "Ícones dos aplicativos", zh: "应用图标"), &app_icons, crate::opt(Opt::AppIconPx), |v| {
-                    crate::set_opt(Opt::AppIconPx, v);
+                choice(t!("Значки программ", "App icons", ja: "アプリのアイコン", pt: "Ícones dos aplicativos", zh: "应用图标"), &icon_ctl, 1u8, |k| {
+                    let cur = crate::opt(Opt::AppIconPx);
+                    let base = if cur == 0 { app_icon::logical(bar_class() as u8, st::icon_size(), 0, bar_logical()) as u32 } else { cur };
+                    let to = match k { 0 => base.saturating_sub(1).max(app_icon::MIN), 2 => (base + 1).min(app_icon::MAX), 3 => 0, _ => return };
+                    crate::set_opt(Opt::AppIconPx, to);
                     reload_icons(); // loaded again at exactly the new size: a stretched icon blurs
+                    refresh_buttons();
+                    second::invalidate();
+                    relook(false);
+                }),
+                choice(t!("Ширина кнопки", "Button width", ja: "ボタンの幅", pt: "Largura do botão", zh: "按钮宽度"), &btn_ctl, 1u8, |k| {
+                    let cur = crate::opt(Opt::BtnW);
+                    let base = if cur == 0 { (app_icon::logical(bar_class() as u8, st::icon_size(), crate::opt(Opt::AppIconPx), bar_logical()) + 16) as u32 } else { cur };
+                    let to = match k { 0 => base.saturating_sub(2).max(bar_scale::BTN_MIN), 2 => (base + 2).min(bar_scale::BTN_MAX), 3 => 0, _ => return };
+                    crate::set_opt(Opt::BtnW, to); // the icon stays centered in it; the icon's own size is the row above
                     refresh_buttons();
                     second::invalidate();
                     relook(false);

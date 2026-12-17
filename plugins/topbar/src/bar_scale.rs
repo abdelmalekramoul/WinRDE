@@ -5,8 +5,19 @@
 //! old behaviour (the small / normal / large steps, a 4 px gap).
 
 /// The smallest and the largest bar, in percent of the normal bar.
-pub const PCT_MIN: u32 = 50;
+pub const PCT_MIN: u32 = 30;
 pub const PCT_MAX: u32 = 200;
+
+/// The app icon's size and the width of an icon-only button, in logical px, as the user may set them (0 = automatic).
+pub const ICON_MIN: u32 = 8;
+pub const ICON_MAX: u32 = 96;
+pub const BTN_MIN: u32 = 16;
+pub const BTN_MAX: u32 = 160;
+
+/// The button width of the setting `v` in logical px; 0 stays 0 (automatic: the icon plus its air).
+pub fn btn_px(v: u32) -> i32 {
+    if v == 0 { 0 } else { v.clamp(BTN_MIN, BTN_MAX) as i32 }
+}
 
 /// The gap between two buttons when the setting is 0 (what the bar always used), and the limits of the setting.
 /// Below `GAP_MIN` the hover and press shapes of two neighbours touch, so a chosen gap never goes under it.
@@ -80,7 +91,8 @@ mod tests {
         assert_eq!(clamp_pct(10), PCT_MIN);
         assert_eq!(clamp_pct(900), PCT_MAX);
         assert_eq!(bar_px(48, 0, 900), 96);
-        assert_eq!(bar_px(48, 0, 1), 24);
+        assert_eq!(bar_px(48, 0, 1), 14); // 30 %: a bar thinner than most icons
+        assert_eq!(bar_px(48, 0, 50), 24);
     }
 
     #[test]
@@ -93,6 +105,14 @@ mod tests {
         assert_eq!(size_class(0, 100), 1);
         assert_eq!(size_class(0, 115), 1);
         assert_eq!(size_class(0, 130), 2);
+    }
+
+    #[test]
+    fn a_button_width_is_free_inside_its_limits() {
+        assert_eq!(btn_px(0), 0); // automatic
+        assert_eq!(btn_px(40), 40);
+        assert_eq!(btn_px(3), BTN_MIN as i32);
+        assert_eq!(btn_px(900), BTN_MAX as i32);
     }
 
     #[test]

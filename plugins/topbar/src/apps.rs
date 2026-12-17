@@ -180,7 +180,7 @@ pub(super) unsafe fn msix_exe_icon(exe: &str) -> HICON {
 pub(super) fn icon_px() -> i32 {
     // Auto follows the bar size the way Explorer's does: 16 / 24 / 32 px (#490). The general "Icons" percentage
     // scales the bar's other symbols, not these.
-    sc(app_icon::logical(bar_class() as u8, i18n::style::icon_size(), opt(Opt::AppIconPx)))
+    sc(app_icon::logical(bar_class() as u8, i18n::style::icon_size(), opt(Opt::AppIconPx), bar_logical()))
 }
 
 /// The largest icon a labeled button ("never combine") draws: 20 px unless the user chose an app icon size.

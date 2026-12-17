@@ -95,7 +95,7 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
     // the icon size setting moves that number, and reserving the fixed slot left the row wider than the bar — the
     // last buttons ran under the tray chevron and the widget pills (#540). This applies to compact buttons even when
     // labels are enabled; labeled buttons are accounted for separately by `labeled_n` and `label_max` below.
-    let compact_w = fit::compact_width(icon_px(), sc(8));
+    let compact_w = btn_w();
     let left = sc(GEAR_X.0)
         + if start_left { compact_w + gap } else { 0 }
         + if opt(Opt::NoGear) == 0 { sc(GEAR_X.1 + 6) } else { 0 };
@@ -130,9 +130,23 @@ pub(super) fn icon_sc(v: i32) -> i32 {
 }
 
 pub(super) fn bar_h() -> i32 {
+    sc(bar_logical())
+}
+
+/// The bar's thickness in logical px, before the display scale.
+pub(super) fn bar_logical() -> i32 {
     let d = [-6, 0, 8][i18n::style::bar_size() as usize % 3]; // small / normal / large
     let pct = opt(Opt::BarPct); // 0: the steps above; else the free size in percent of the normal bar
-    if vert() { sc(bar_scale::bar_px(60, d, pct)) } else { sc(bar_scale::bar_px(BAR_H, d, pct)) }
+    bar_scale::bar_px(if vert() { 60 } else { BAR_H }, d, pct)
+}
+
+/// The width of one icon-only button in physical px: the width the user set, or the icon plus its air. The icon is drawn
+/// in the middle of it whatever the width, so the two sizes are set independently.
+pub(super) fn btn_w() -> i32 {
+    match bar_scale::btn_px(opt(Opt::BtnW)) {
+        0 => fit::compact_width(icon_px(), sc(8)),
+        v => sc(v),
+    }
 }
 
 /// Small / normal / large (0, 1, 2) for everything tuned per bar size: the steps, or the percentage's nearest class.

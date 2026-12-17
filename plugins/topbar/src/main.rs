@@ -244,8 +244,8 @@ static USAGE: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None); // launche
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, BarPct, IconGap }
-pub(crate) const OPTS: [(Opt, &str); 33] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, BarPct, IconGap, BtnW }
+pub(crate) const OPTS: [(Opt, &str); 34] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -278,6 +278,7 @@ pub(crate) const OPTS: [(Opt, &str); 33] = [
     (Opt::StartGrid, "topbar-start-grid.txt"), // 1: Start shows its apps as a grid of tiles
     (Opt::NoDiscordCount, "topbar-no-discord-count.txt"), // 1: no unread count on Discord's button
     (Opt::BarPct, "topbar-bar-percent.txt"), // 0: the small / normal / large steps; else the bar's size in percent of the normal bar (50..200)
+    (Opt::BtnW, "topbar-button-width.txt"), // 0: the icon plus 8 px on each side; else the width of an icon-only button in logical px (16..160), the icon stays centered
     (Opt::IconGap, "topbar-icon-gap.txt"), // 0: the usual 4 px; else the space between the buttons in logical px (2..24)
 ];
 
@@ -375,7 +376,6 @@ struct WorkFit {
 // ---------- data: windows, pins, tray apps, volume, wifi, battery ----------
 
 
-pub(crate) use app_icon::APP_ICON_SIZES;
 
 
 thread_local! {
