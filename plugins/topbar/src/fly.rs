@@ -137,6 +137,7 @@ thread_local! {
     static FLY: Cell<Option<Kind>> = const { Cell::new(None) };
     static FH: Cell<HWND> = const { Cell::new(null_mut()) };
     static DEACT: Cell<(Option<Kind>, u64)> = const { Cell::new((None, 0)) }; // panel closed by losing focus, and when
+    static RECLAIM_TRIES: Cell<u8> = const { Cell::new(0) };
     static CAL: Cell<(i32, i32)> = const { Cell::new((2026, 1)) };
     static SELDAY: Cell<(i32, i32, i32)> = const { Cell::new((0, 0, 0)) }; // the day clicked in the month; 0 = today
     static REM_TEXT: RefCell<String> = const { RefCell::new(String::new()) }; // the reminder being typed
@@ -332,6 +333,11 @@ pub fn has_text_input() -> bool {
 
 pub fn any_open() -> bool {
     FLY.get().is_some()
+}
+
+pub(crate) fn current_hwnd() -> Option<HWND> {
+    let h = FH.get();
+    (!h.is_null() && FLY.get().is_some()).then_some(h)
 }
 
 pub(super) unsafe fn invalidate() {
@@ -1076,6 +1082,10 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
     let Some(k) = FLY.get() else { return DefWindowProcW(hw, msg, wp, lp) };
     let (x, y) = ((lp & 0xffff) as i16 as i32, (lp >> 16 & 0xffff) as i16 as i32);
     match msg {
+        msg if msg == winrust_common::fg::WM_FORCE => {
+            winrust_common::fg::take_foreground(hw);
+            return 0;
+        }
         READS_READY => deliver_reads(hw, k),
         WIFI_CHANGED if matches!(k, Kind::Quick | Kind::Wifi) => networks_changed(),
         BRIGHTNESS_CHANGED if k == Kind::Quick => {
@@ -1100,6 +1110,11 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             // down: keep Start open so the drop can land on it, and close once the button is up (timer 6).
             if k == Kind::Start && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
                 SetTimer(hw, 6, 150, None);
+            } else if crate::run::suppressing_stock_start()
+                && (crate::run::is_stock_start(GetForegroundWindow()) || now_ms().saturating_sub(T0.get()) < 200)
+            {
+                RECLAIM_TRIES.set(8);
+                SetTimer(hw, 7, 15, None);
             } else {
                 DEACT.set((Some(k), now_ms()));
                 close();
@@ -1111,6 +1126,26 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 if GetForegroundWindow() != hw {
                     close();
                 }
+            }
+        }
+        WM_TIMER if wp == 7 => {
+            if FLY.get() != Some(k) || FH.get() != hw {
+                KillTimer(hw, 7);
+                RECLAIM_TRIES.set(0);
+                return 0;
+            }
+            let fg = GetForegroundWindow();
+            if fg == hw {
+                KillTimer(hw, 7);
+                RECLAIM_TRIES.set(0);
+            } else if (crate::run::is_stock_start(fg) || now_ms().saturating_sub(T0.get()) < 200) && RECLAIM_TRIES.get() > 0 {
+                RECLAIM_TRIES.set(RECLAIM_TRIES.get() - 1);
+                force_fg(hw);
+            } else {
+                KillTimer(hw, 7);
+                RECLAIM_TRIES.set(0);
+                DEACT.set((Some(k), now_ms()));
+                close();
             }
         }
         WM_DROPFILES => on_files(hw, wp as HDROP),
