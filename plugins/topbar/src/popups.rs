@@ -371,11 +371,29 @@ pub(super) fn vol_tip() -> String {
     }
 }
 
-/// Shows `s` in a small rounded popup above the bar, centered on screen x `cx`.
-pub(super) unsafe fn show_tip(s: String, cx: i32) {
+/// Fullscreen / presentation states where raising a desktop-band TOPMOST tooltip would knock an exclusive-fullscreen game out (#723).
+pub(super) fn tip_blocked(fullscreen_flag: bool, fullscreen_primary: bool, quns: Option<i32>) -> bool {
+    fullscreen_flag || fullscreen_primary || matches!(quns, Some(2..=4)) // QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE
+}
+
+unsafe fn tip_suppressed() -> bool {
+    if tip_blocked(FULLSCREEN.load(Relaxed), false, None) {
+        return true;
+    }
+    let bar = BAR.load(Relaxed) as HWND;
+    if !bar.is_null() && tip_blocked(false, fullscreen_now(bar), None) {
+        return true;
+    }
+    let mut quns = 0;
+    let quns = (windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) >= 0).then_some(quns);
+    tip_blocked(false, false, quns)
+}
+
+/// Shows `s` in a small rounded popup above the bar, centered on screen x `cx`. Returns false when suppressed or empty.
+pub(super) unsafe fn show_tip(s: String, cx: i32) -> bool {
     let tw = TIPWND.get();
-    if s.is_empty() || tw.is_null() {
-        return;
+    if s.is_empty() || tw.is_null() || tip_suppressed() {
+        return false;
     }
     let (dc, f) = (GetDC(tw), tip_font());
     let of = SelectObject(dc, f);
@@ -391,11 +409,12 @@ pub(super) unsafe fn show_tip(s: String, cx: i32) {
         let y = (cx - h / 2).min(GetSystemMetrics(SM_CYSCREEN) - h - sc(4)).max(sc(4));
         SetWindowPos(tw, HWND_TOPMOST, side_x(w), y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         InvalidateRect(tw, null(), 1);
-        return;
+        return true;
     }
     let x = (cx - w / 2).min(GetSystemMetrics(SM_CXSCREEN) - w - sc(4)).max(sc(4));
     SetWindowPos(tw, HWND_TOPMOST, x, if at_top() { bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(tw, null(), 1);
+    true
 }
 
 /// The pointer is still about where the switcher found it: a hand resting on the mouse while typing Alt+Tab nudges it a
@@ -420,5 +439,28 @@ pub(super) unsafe fn clipped(c: &RECT) -> bool {
 
 pub(super) unsafe fn hide_tip(bar: HWND) {
     KillTimer(bar, 2);
-    ShowWindow(TIPWND.get(), SW_HIDE);
+    KillTimer(bar, 6);
+    let tw = TIPWND.get();
+    if !tw.is_null() {
+        ShowWindow(tw, SW_HIDE);
+    }
+}
+
+#[cfg(test)]
+mod tip_guard_tests {
+    use super::tip_blocked;
+
+    #[test]
+    fn suppresses_tips_in_fullscreen_and_presentation_states() {
+        assert!(!tip_blocked(false, false, None));
+        assert!(!tip_blocked(false, false, Some(1))); // QUNS_NOT_PRESENT
+        assert!(tip_blocked(false, false, Some(2)));  // QUNS_BUSY
+        assert!(tip_blocked(false, false, Some(3)));  // QUNS_RUNNING_D3D_FULL_SCREEN
+        assert!(tip_blocked(false, false, Some(4)));  // QUNS_PRESENTATION_MODE
+        assert!(!tip_blocked(false, false, Some(5))); // QUNS_ACCEPTS_NOTIFICATIONS
+        assert!(!tip_blocked(false, false, Some(6))); // QUNS_QUIET_TIME
+        assert!(!tip_blocked(false, false, Some(7))); // QUNS_APP
+        assert!(tip_blocked(true, false, Some(5)));
+        assert!(tip_blocked(false, true, Some(5)));
+    }
 }
