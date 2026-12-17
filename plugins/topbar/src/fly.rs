@@ -47,6 +47,7 @@ enum Act {
     Settings(&'static str),
     Menu(u8),
     MenuClose(u8), // the × of a closable menu row
+    MenuHead, // the menu's header when the caller gave it an action (#713)
     CalPrev,
     CalNext,
     CalToday,
@@ -458,7 +459,11 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
         }
         Kind::Menu => {
             let rows = menu_rows().0;
-            let mut v: Vec<_> = rows.iter().enumerate().map(|(i, &(t, b))| (r(6, t, w - 6, b), Act::Menu(i as u8))).collect();
+            let mut v = Vec::with_capacity(rows.len() + 1);
+            if MHEAD.with_borrow(|h| h.is_some()) && MHEAD_ACT.with_borrow(|a| a.is_some()) {
+                v.push((menu_head_rect(w), Act::MenuHead));
+            }
+            v.extend(rows.iter().enumerate().map(|(i, &(t, b))| (r(6, t, w - 6, b), Act::Menu(i as u8))));
             // after the rows: the × wins over the row it sits on
             MITEMS.with_borrow(|m| {
                 let closable = rows.iter().enumerate().filter(|(i, _)| m.get(*i).is_some_and(|it| it.close));
@@ -534,9 +539,11 @@ impl MItem {
 }
 
 type Pick = Box<dyn FnOnce(usize)>;
+type Action = Box<dyn FnOnce()>;
 thread_local! {
     static MITEMS: RefCell<Vec<MItem>> = const { RefCell::new(Vec::new()) };
     static MHEAD: RefCell<Option<(HICON, &'static str, String, String)>> = const { RefCell::new(None) }; // icon (or a glyph when null), title, subtitle
+    static MHEAD_ACT: RefCell<Option<Action>> = const { RefCell::new(None) }; // runs when the menu's header is clicked (#713)
     static MPICK: RefCell<Option<Pick>> = const { RefCell::new(None) };
     static MCLOSE: RefCell<Option<Pick>> = const { RefCell::new(None) }; // gets the index of a closable row whose × was clicked
     static MKEYS: RefCell<(String, Vec<&'static str>)> = const { RefCell::new((String::new(), Vec::new())) };
@@ -910,6 +917,8 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         Act::Outputs => output_menu(),
         Act::Menu(i) => {
             close();
+            MCLOSE.take();
+            MHEAD_ACT.take();
             if let Some(pick) = MPICK.take() {
                 pick(i as usize);
             }
@@ -917,8 +926,17 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         Act::MenuClose(i) => {
             close();
             MPICK.take();
+            MHEAD_ACT.take();
             if let Some(shut) = MCLOSE.take() {
                 shut(i as usize);
+            }
+        }
+        Act::MenuHead => {
+            close_now(); // drop the menu at once so its fade does not sit over what the header opens (#713)
+            MPICK.take();
+            MCLOSE.take();
+            if let Some(act) = MHEAD_ACT.take() {
+                act();
             }
         }
         Act::Settings(u) => {
@@ -1296,6 +1314,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 });
                 if let Some(i) = hit {
                     close();
+                    MHEAD_ACT.take();
                     if let Some(pick) = MPICK.take() {
                         pick(i);
                     }
@@ -1449,6 +1468,26 @@ mod tests {
             assert!(hit == Some(Act::Menu(i)), "the rest of the row still activates the window");
         }
         assert!(at(Act::MenuClose(2)).is_none(), "only window rows");
+        MITEMS.set(Vec::new());
+    }
+
+    #[test]
+    fn menu_header_is_only_clickable_with_an_action() {
+        use super::{act_at, rects, Act, MItem, MHEAD, MHEAD_ACT, MITEMS};
+        use std::ptr::null_mut;
+        MITEMS.set(vec![MItem::new("New window")]);
+        MHEAD.set(Some((null_mut(), "", "App".into(), "Running".into())));
+        MHEAD_ACT.set(None);
+        assert!(rects(Kind::Menu).iter().all(|(_, a)| *a != Act::MenuHead), "plain header is not a hit target");
+        MHEAD_ACT.set(Some(Box::new(|| {})));
+        let rs = rects(Kind::Menu);
+        let head = rs.iter().find(|(_, a)| *a == Act::MenuHead).unwrap().0;
+        let row = rs.iter().find(|(_, a)| *a == Act::Menu(0)).unwrap().0;
+        assert!(head.bottom < row.top, "header stays above the first item");
+        assert!(act_at(Kind::Menu, (head.left + head.right) / 2, (head.top + head.bottom) / 2).map(|a| a.1) == Some(Act::MenuHead));
+        MHEAD.set(None);
+        assert!(rects(Kind::Menu).iter().all(|(_, a)| *a != Act::MenuHead), "no header, no target");
+        MHEAD_ACT.set(None);
         MITEMS.set(Vec::new());
     }
 
