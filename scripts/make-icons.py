@@ -133,9 +133,24 @@ def package(c, col):
     paint(c, mask(union(poly_line([(512, 262), (512, 590)], 68), poly_line([(372, 462), (512, 602), (652, 462)], 68))), col)
 
 
+def keyboard(c, col):
+    body = mask(rr((212, 330, 812, 694), 68))
+    paint(c, body, col)
+    keys = []
+    for row_y, xs in [
+        (398, [(268, 344), (368, 444), (468, 544), (568, 644), (668, 756)]),
+        (486, [(268, 376), (400, 476), (500, 576), (600, 756)]),
+        (574, [(268, 356), (380, 644), (668, 756)]),
+    ]:
+        for x0, x1 in xs:
+            keys.append(rr((x0, row_y, x1, row_y + 56), 18))
+    cut(c, mask(union(*keys)))
+
+
 APPS = {
     "plugins/rust-explorer": (folder, (10, 132, 255)),
     "plugins/rust-settings": (gear, (174, 180, 194)),
+    "plugins/rust-shortcuts": (keyboard, (50, 173, 230)),
     "plugins/topbar": (bar, (124, 134, 255)),
     "plugins/wiztree": (treemap, (255, 159, 10)),
     "plugins/photoview": (picture, (191, 90, 242)),

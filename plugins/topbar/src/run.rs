@@ -1,7 +1,10 @@
 //! topbar: run (split out of main.rs; shares its items through `super::*`).
 use super::*;
 
+use i18n::shortcuts::{self as sc, Action};
+
 static TILE_KEY_DOWN: AtomicBool = AtomicBool::new(false);
+static TILE_VK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// The Windows "Run" box. `rundll32 shell32.dll,#61` cannot do it: ordinal 61 is RunFileDlg(hwnd, icon, dir, title,
 /// prompt, flags) and rundll32 passes other arguments. Its own thread: the box runs a modal loop until closed.
@@ -55,26 +58,39 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             // Win+Shift+S is our own region clipper (also under Explorer); without explorer nobody opens the screen
             // capture either: PrtSc (when Windows is set to snip with it; otherwise it copies the screen by itself) does it here
             let held = |vk: u16| GetAsyncKeyState(vk as i32) < 0;
-            // Ctrl+Alt+T runs the same tiling action as the gear menu, once per key press.
-            if k.vkCode == b'T' as u32 {
-                if !down0 {
-                    if TILE_KEY_DOWN.swap(false, Relaxed) { return 1; }
-                } else if held(VK_CONTROL) && held(VK_MENU) && !held(VK_SHIFT) && !held(VK_LWIN) && !held(VK_RWIN) {
-                    if !TILE_KEY_DOWN.swap(true, Relaxed) {
-                        PostMessageW(BAR.load(Relaxed) as HWND, TILE_WINDOWS, 0, 0);
-                    }
-                    return 1;
+            // the shortcuts are the configurable ones (rust-shortcuts); only the lock-free cached table is read here
+            let cur = (if held(VK_MENU) || k.flags & LLKHF_ALTDOWN != 0 { sc::MOD_ALT } else { 0 })
+                | (if held(VK_CONTROL) { sc::MOD_CONTROL } else { 0 })
+                | (if held(VK_SHIFT) { sc::MOD_SHIFT } else { 0 })
+                | (if held(VK_LWIN) || held(VK_RWIN) { sc::MOD_WIN } else { 0 });
+            let is = |a: Action| sc::cached(a).matches(cur, k.vkCode);
+            // a key between Win down and up: no Start menu on release (only when the shortcut has Win)
+            let eat_win = || {
+                WIN_ALONE.store(false, Relaxed);
+                if cur & sc::MOD_WIN != 0 {
+                    keybd_event(0xE8, 0, 0, 0);
+                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
                 }
+            };
+            // the tiling shortcut (default Ctrl+Alt+T) runs the same action as the gear menu, once per key press
+            if k.vkCode == TILE_VK.load(Relaxed) && !down0 && TILE_KEY_DOWN.swap(false, Relaxed) {
+                return 1;
+            }
+            if down0 && is(Action::BarTile) {
+                if !TILE_KEY_DOWN.swap(true, Relaxed) {
+                    TILE_VK.store(k.vkCode, Relaxed);
+                    PostMessageW(BAR.load(Relaxed) as HWND, TILE_WINDOWS, 0, 0);
+                }
+                return 1;
             }
             let snip_key = !EXPLORER_UP.load(Relaxed) && k.vkCode == VK_SNAPSHOT as u32;
-            let win_shift_s = k.vkCode == b'S' as u32 && down0 && (held(VK_LWIN) || held(VK_RWIN)) && held(VK_SHIFT);
+            let win_shift_s = down0 && is(Action::BarSnip);
             if snip_key || win_shift_s {
                 if down0 {
-                    WIN_ALONE.store(false, Relaxed);
                     if win_shift_s {
-                        // a key between Win down and up, so Windows does not open its Start menu on the release
-                        keybd_event(0xE8, 0, 0, 0);
-                        keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                        eat_win();
+                    } else {
+                        WIN_ALONE.store(false, Relaxed);
                     }
                     PostMessageW(BAR.load(Relaxed) as HWND, SNIP, snip_key as usize, 0); // wp 1: PrtSc, 0: Win+Shift+S
                 }
@@ -103,23 +119,19 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 return 1;
             }
             // Win+R: always our Run box, also while Explorer runs (lent to Settings, or not replaced): its own box is the plain one
-            if k.vkCode == b'R' as u32 && (held(VK_LWIN) || held(VK_RWIN)) && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
+            if is(Action::SearchRun) {
                 if down0 {
-                    WIN_ALONE.store(false, Relaxed);
-                    keybd_event(0xE8, 0, 0, 0); // a key between Win down and up: no Start menu on release
-                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                    eat_win();
                     run_box();
                 }
                 return 1;
             }
             // Win+S: our search card when it runs (rust-search switches Windows' own search off, so Win+S opened nothing)
-            if k.vkCode == b'S' as u32 && (held(VK_LWIN) || held(VK_RWIN)) && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
+            if is(Action::SearchWinS) {
                 let h = FindWindowW(wide("rs_launcher").as_ptr(), null());
                 if !h.is_null() {
                     if down0 {
-                        WIN_ALONE.store(false, Relaxed);
-                        keybd_event(0xE8, 0, 0, 0); // a key between Win down and up: no Start menu on release
-                        keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                        eat_win();
                         let mut pid = 0;
                         GetWindowThreadProcessId(h, &mut pid);
                         AllowSetForegroundWindow(pid);
@@ -129,21 +141,18 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
             }
             // Win+V: clipboard history is Explorer's; without it, ours (#171)
-            if !EXPLORER_UP.load(Relaxed) && k.vkCode == b'V' as u32 && (held(VK_LWIN) || held(VK_RWIN)) && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
+            // (a shortcut of the user's own is ours also while Explorer runs: Explorer does not know it)
+            if (!EXPLORER_UP.load(Relaxed) || sc::cached(Action::BarClip) != Action::BarClip.default()) && is(Action::BarClip) {
                 if down0 {
-                    WIN_ALONE.store(false, Relaxed);
-                    keybd_event(0xE8, 0, 0, 0); // a key between Win down and up: no Start menu on release
-                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                    eat_win();
                     PostMessageW(BAR.load(Relaxed) as HWND, WIN_V, 0, 0);
                 }
                 return 1;
             }
             // Win+X: our power-user menu (the one Start's right click opens); Explorer's needs its own taskbar, which is hidden
-            if k.vkCode == b'X' as u32 && (held(VK_LWIN) || held(VK_RWIN)) && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
+            if is(Action::BarPowerMenu) {
                 if down0 {
-                    WIN_ALONE.store(false, Relaxed);
-                    keybd_event(0xE8, 0, 0, 0); // a key between Win down and up: no Start menu on release
-                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                    eat_win();
                     PostMessageW(BAR.load(Relaxed) as HWND, WIN_X, 0, 0);
                 }
                 return 1;

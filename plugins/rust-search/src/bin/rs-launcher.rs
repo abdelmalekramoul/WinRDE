@@ -582,6 +582,25 @@ unsafe fn set_clip(text: &str) {
 
 // Mod hotkeys: ids from MOD_KEY0 up, re-registered on every open so an edited mod file takes effect without a restart.
 const MOD_KEY0: i32 = 100;
+
+/// (Re)registers the configurable hotkeys (winrust_common::shortcuts): 1 search, 2 Run, 4 search again. Win+key ones are
+/// left to topbar's keyboard hook while it runs (it posts the same WM_HOTKEY). False: the search hotkey is taken.
+unsafe fn sync_hotkeys(h: HWND) -> bool {
+    use winrust_common::shortcuts::{self as sc, Action};
+    let bar = !FindWindowW(wide("topbar").as_ptr(), null()).is_null();
+    let mut ok = true;
+    for (id, a) in [(1, Action::SearchOpen), (2, Action::SearchRun), (4, Action::SearchWinS)] {
+        UnregisterHotKey(h, id);
+        let s = sc::get(a);
+        if s.is_none() || (id != 1 && bar && s.mods & sc::MOD_WIN != 0) {
+            continue;
+        }
+        if RegisterHotKey(h, id, s.mods | MOD_NOREPEAT, s.vk) == 0 && id == 1 {
+            ok = false;
+        }
+    }
+    ok
+}
 unsafe fn load_mods(h: HWND) {
     use winrust_common::mods::Mod;
     // an elevated card would run a user-writable file as admin: mods only with normal rights
@@ -765,6 +784,11 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
         InvalidateRect(h, null(), 0);
         return 0;
     }
+    if m == winrust_common::shortcuts::msg() {
+        winrust_common::shortcuts::reload();
+        sync_hotkeys(h);
+        return 0;
+    }
     match m {
         WM_HOTKEY if wp >= MOD_KEY0 as usize => {
             if let Some(cmd) = st(|s| s.mod_keys.get(wp - MOD_KEY0 as usize).cloned()) {
@@ -777,7 +801,7 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
             0
         }
         WM_HOTKEY => {
-            // id 1: our Alt+Space; 2: the topbar asks for Run mode (Win+R). The same key again closes, the other switches.
+            // id 1 / 4: our search (Alt+Space, Win+S); 2: the topbar asks for Run mode (Win+R). The same key again closes, the other switches.
             let run = wp == 2;
             if IsWindowVisible(h) != 0 && st(|s| s.ta > 0.0 && s.run == run) { hide(h) } else { show(h, run) }
             0
@@ -1965,7 +1989,7 @@ fn main() {
         st(|s| s.scale = scale);
         apply_style(main);
 
-        if RegisterHotKey(main, 1, MOD_ALT | MOD_NOREPEAT, VK_SPACE as u32) == 0 {
+        if !sync_hotkeys(main) && winrust_common::shortcuts::get(winrust_common::shortcuts::Action::SearchOpen) == winrust_common::shortcuts::Action::SearchOpen.default() {
             MessageBoxW(null_mut(), wide(winrust_common::t!("Alt+Space занят (запускатель уже работает?)", "Alt+Space is taken (is the launcher already running?)", ja: "Alt+Space は使用中です（ランチャーが既に実行中では？）", pt: "Alt+Space está em uso (o iniciador já está em execução?)", zh: "Alt+Space 已被占用（启动器是否已在运行？）")).as_ptr(), wide("rs launcher").as_ptr(), MB_ICONERROR);
             return;
         }

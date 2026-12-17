@@ -20,7 +20,7 @@
 #![windows_subsystem = "windows"]
 use std::{cell::RefCell, env, fs, os::windows::fs::MetadataExt, path::{Path, PathBuf}, ptr, sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}};
 use winrust_common::{t, tf};
-use windows_sys::Win32::{Foundation::*, Graphics::Gdi::{GetStockObject, InvalidateRect, ScreenToClient}, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, Input::KeyboardAndMouse::{GetCapture, GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL}, Shell::*, WindowsAndMessaging::*}};
+use windows_sys::Win32::{Foundation::*, Graphics::Gdi::{GetStockObject, InvalidateRect, ScreenToClient}, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture, SetFocus}, Shell::*, WindowsAndMessaging::*}};
 
 mod zipx; // our own ZIP engine (deflate, inflate, container)
 mod jobs; // our own copier, ZIP packer, ZIP/7z unpacker (background, progress in the status line)
@@ -2099,6 +2099,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             if desk() { InvalidateRect(h, ptr::null(), 1); } else { ui::restyle(h); }
             return 0;
         }
+        if m == winrust_common::shortcuts::msg() {
+            winrust_common::shortcuts::reload();
+            return 0;
+        }
         match m {
             WM_CREATE => {
                 let inst = GetModuleHandleW(ptr::null());
@@ -2369,60 +2373,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                         }
                     }
                     LVN_KEYDOWN => {
-                        let vk = (*(lp as *const NMLVKEYDOWN)).wVKey as u32;
-                        let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
-                        if desk() && matches!(vk, 0x08 | 0x46 | 0x4D | 0x54 | 0x57 | 0x09 | 0x4C | 0x73) { return 0; } // browsing keys make no sense on the desktop
-                        let (list, dir, paths) = selected();
-                        match vk {
-                            0x08 => if let Some(p) = dir.parent() { load(h, p.to_path_buf()) },
-                            0x1B if jobs::busy() => { jobs::cancel(); return 0; } // Esc stops packing / unpacking
-                            0x2E if !paths.is_empty() && !in_zip() => { let _ = sh::fileop(h, sh::Op::Delete, &paths, &dir); }
-                            // Space: a quick look. Pictures open in photoview, videos / text / anything else in its default app
-                            0x20 if !desk() => if let Some(p) = paths.first().filter(|p| p.is_file()) { activate(h, p.clone(), false); },
-                            0x71 if !in_zip() => {
-                                let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
-                                if i >= 0 { put(list, LVM_EDITLABELW, i as usize, 0); }
-                                return 0; // a reload would close the box
-                            }
-                            0x46 if ctrl => { search_focus(); return 0; } // Ctrl+F: address bar in search mode
-                            0x73 | 0x4C if vk == 0x73 || ctrl => { // F4 / Ctrl+L: address bar
-                                let edit = ST.with_borrow(|st| st.edit);
-                                SetFocus(edit);
-                                put(edit, EM_SETSEL, 0, -1);
-                                return 0;
-                            }
-                            0x5D if !paths.is_empty() => item_menu(h, &dir, &paths),
-                            0x43 | 0x58 if ctrl && !paths.is_empty() => { // from a zip: real files in the temp folder, and only a copy (nothing can be cut out of an archive)
-                                match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, vk == 0x58 && !in_zip()); } Err(e) => warn(h, &e) }
-                                return 0;
-                            }
-                            0x41 if ctrl => { // Ctrl+A: select all (state mask LVIS_SELECTED, item -1 = every row)
-                                let mut it: LVITEMW = std::mem::zeroed();
-                                it.stateMask = LVIS_SELECTED;
-                                it.state = LVIS_SELECTED;
-                                put(list, LVM_SETITEMSTATE, usize::MAX, &it as *const _ as isize);
-                                return 0;
-                            }
-                            0x56 if ctrl => paste(h, &dir),
-                            0x4E if ctrl => {
-                                let made = new_entry(&dir, t!("Новая папка", "New folder", ja: "新しいフォルダー", pt: "Nova pasta", zh: "新建文件夹"), true);
-                                reload(h);
-                                rename_new(made);
-                                return 0;
-                            }
-                            0x48 if ctrl => { SHOW_HIDDEN.fetch_xor(true, Relaxed); } // Ctrl+H: hidden files
-                            0x74 => {} // F5: just the reload below
-                            0x4D if ctrl => { toggle_view(h); return 0; } // Ctrl+M: details <-> thumbnails
-                            0x54 if ctrl => tab_new(),
-                            0x57 if ctrl => { tab_close(h); return 0; }
-                            0x09 if ctrl => {
-                                let next = ST.with_borrow(|st| (st.active + 1) % st.tabs.len());
-                                tab_select(h, next);
-                                return 0;
-                            }
-                            _ => return 0,
-                        }
-                        reload(h);
+                        return 0; // handled in the message loop via handle_list_key
                     }
                     LVN_BEGINLABELEDITW => {
                         let hdr = ST.with_borrow(|st| usize::try_from((*(lp as *const NMLVDISPINFOW)).item.iItem).ok().and_then(|i| st.rows.get(i)).is_some_and(|r| r.hdr));
@@ -2614,8 +2565,18 @@ fn main() {
         }
         let mut msg = std::mem::zeroed();
         while GetMessageW(&mut msg, 0 as _, 0, 0) > 0 {
-            // Alt+Left / Right / Up / Enter arrive as WM_SYSKEYDOWN at the list, which never reports them: handle them here
-            if msg.message == WM_SYSKEYDOWN && !desk() {
+            let list = ST.with_borrow(|st| st.list);
+            if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) && msg.hwnd == list {
+                let mods = winrust_common::shortcuts::current_mods();
+                if handle_list_key(GetAncestor(msg.hwnd, GA_ROOT), msg.wParam as u32, mods) {
+                    continue;
+                }
+                if msg.message == WM_SYSKEYDOWN && !desk() && msg.wParam == 0x26 {
+                    PostMessageW(GetAncestor(msg.hwnd, GA_ROOT), WM_NAV, 4, 0);
+                    continue;
+                }
+            } else if msg.message == WM_SYSKEYDOWN && !desk() {
+                // Alt+Left / Right / Up / Enter arrive as WM_SYSKEYDOWN
                 let act = match msg.wParam { 0x25 => 1, 0x27 => 2, 0x0D => 3, 0x26 => 4, _ => 0 };
                 if act != 0 { PostMessageW(GetAncestor(msg.hwnd, GA_ROOT), WM_NAV, act, 0); continue; }
             }
@@ -2623,6 +2584,127 @@ fn main() {
             DispatchMessageW(&msg);
         }
     }
+}
+
+/// Handles configurable shortcuts and fixed list keys for the file list. Returns true when consumed.
+unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
+    use winrust_common::shortcuts::{self as sc, get, Action};
+    if sc::is_modifier_vk(vk) {
+        return false;
+    }
+    let is = |a: Action| get(a).matches(mods, vk);
+    if vk == 0x1B && jobs::busy() {
+        jobs::cancel();
+        return true;
+    }
+    let (list, dir, paths) = selected();
+    if !desk() {
+        if is(Action::ExplorerParent) {
+            if let Some(p) = dir.parent() { load(h, p.to_path_buf()); }
+            return true;
+        }
+        if is(Action::ExplorerQuickLook) {
+            if let Some(p) = paths.first().filter(|p| p.is_file()) { activate(h, p.clone(), false); }
+            return true;
+        }
+        if is(Action::ExplorerSearch) {
+            search_focus();
+            return true;
+        }
+        let f4_free = !sc::ALL.iter().any(|&a| a.tool() == sc::Tool::Explorer && get(a).matches(0, 0x73));
+        if is(Action::ExplorerAddress) || (vk == 0x73 && mods == 0 && f4_free) {
+            let edit = ST.with_borrow(|st| st.edit);
+            SetFocus(edit);
+            put(edit, EM_SETSEL, 0, -1);
+            return true;
+        }
+        if is(Action::ExplorerToggleView) {
+            toggle_view(h);
+            return true;
+        }
+        if is(Action::ExplorerNewTab) {
+            tab_new();
+            reload(h);
+            return true;
+        }
+        if is(Action::ExplorerCloseTab) {
+            tab_close(h);
+            return true;
+        }
+        if is(Action::ExplorerNextTab) {
+            let next = ST.with_borrow(|st| (st.active + 1) % st.tabs.len());
+            tab_select(h, next);
+            return true;
+        }
+        if is(Action::ExplorerBack) {
+            PostMessageW(h, WM_NAV, 1, 0);
+            return true;
+        }
+        if is(Action::ExplorerForward) {
+            PostMessageW(h, WM_NAV, 2, 0);
+            return true;
+        }
+    }
+    if is(Action::ExplorerProperties) {
+        PostMessageW(h, WM_NAV, 3, 0);
+        return true;
+    }
+    if is(Action::ExplorerRename) {
+        if !in_zip() {
+            let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
+            if i >= 0 { put(list, LVM_EDITLABELW, i as usize, 0); }
+        }
+        return true;
+    }
+    if is(Action::ExplorerNewFolder) {
+        if !in_zip() {
+            let made = new_entry(&dir, t!("Новая папка", "New folder", ja: "新しいフォルダー", pt: "Nova pasta", zh: "新建文件夹"), true);
+            reload(h);
+            rename_new(made);
+        }
+        return true;
+    }
+    if is(Action::ExplorerToggleHidden) {
+        SHOW_HIDDEN.fetch_xor(true, Relaxed);
+        reload(h);
+        return true;
+    }
+    if is(Action::ExplorerRefresh) {
+        reload(h);
+        return true;
+    }
+    if mods == 0 && vk == 0x2E && !paths.is_empty() && !in_zip() {
+        let _ = sh::fileop(h, sh::Op::Delete, &paths, &dir);
+        reload(h);
+        return true;
+    }
+    if mods == 0 && vk == 0x5D && !paths.is_empty() {
+        item_menu(h, &dir, &paths);
+        reload(h);
+        return true;
+    }
+    if mods == sc::MOD_CONTROL {
+        match vk {
+            0x43 | 0x58 if !paths.is_empty() => {
+                match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, vk == 0x58 && !in_zip()); } Err(e) => warn(h, &e) }
+                return true;
+            }
+            0x41 => {
+                let mut it: LVITEMW = std::mem::zeroed();
+                it.stateMask = LVIS_SELECTED;
+                it.state = LVIS_SELECTED;
+                put(list, LVM_SETITEMSTATE, usize::MAX, &it as *const _ as isize);
+                return true;
+            }
+            0x56 => {
+                paste(h, &dir);
+                reload(h);
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 

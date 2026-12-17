@@ -55,44 +55,8 @@ fn line(l: &str) -> Option<Mod> {
 
 /// "Win+Shift+T" → (MOD_WIN | MOD_SHIFT, 'T'). At least one modifier: a bare key would be taken from every app.
 pub fn combo(s: &str) -> Option<(u32, u32)> {
-    let (mut mods, mut vk) = (0, None);
-    for p in s.split('+').map(str::trim) {
-        match p.to_ascii_lowercase().as_str() {
-            "win" => mods |= 8,
-            "ctrl" | "control" => mods |= 2,
-            "alt" => mods |= 1,
-            "shift" => mods |= 4,
-            k if vk.is_none() => vk = Some(key(k)?),
-            _ => return None,
-        }
-    }
-    (mods != 0).then_some(())?;
-    Some((mods, vk?))
-}
-
-fn key(k: &str) -> Option<u32> {
-    let b = k.as_bytes();
-    if b.len() == 1 && b[0].is_ascii_alphanumeric() {
-        return Some(b[0].to_ascii_uppercase() as u32);
-    }
-    if let Some(n) = k.strip_prefix('f').and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=24).contains(n)) {
-        return Some(0x6F + n);
-    }
-    Some(match k {
-        "space" => 0x20,
-        "enter" => 0x0D,
-        "tab" => 0x09,
-        "esc" | "escape" => 0x1B,
-        "home" => 0x24,
-        "end" => 0x23,
-        "up" => 0x26,
-        "down" => 0x28,
-        "left" => 0x25,
-        "right" => 0x27,
-        "delete" | "del" => 0x2E,
-        "insert" | "ins" => 0x2D,
-        _ => return None,
-    })
+    let sc = crate::shortcuts::Shortcut::parse(s, true)?;
+    (sc.mods != 0 && !sc.is_none()).then_some((sc.mods, sc.vk))
 }
 
 // ---------- the store ----------

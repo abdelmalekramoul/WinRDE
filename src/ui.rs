@@ -87,7 +87,7 @@ impl Ui {
 // layout, logical px: a setup wizard. A dark header with the accent line under it, the steps on the left, one page at a
 // time on the right, the buttons at the bottom right.
 pub(crate) const WIN_W: f32 = 800.0;
-pub(crate) const WIN_H: f32 = 650.0;
+pub(crate) const WIN_H: f32 = 688.0;
 const HEAD_H: f32 = 64.0;
 const SIDE_W: f32 = 210.0;
 const PAD: f32 = 32.0;
@@ -140,6 +140,7 @@ const ID_BACK: usize = 10;
 const ID_EXPRESS: usize = 11; // the two choice cards of the first page
 const ID_CUSTOM: usize = 12;
 const ID_TRY: usize = 13; // "try without installing" on the first page, nothing installed yet
+const ID_SHORTCUTS: usize = 14; // opens rust-shortcuts.exe when installed
 pub(crate) const ID_CHECK: usize = 100; // + plugin index: the whole row toggles it
 pub(crate) const STARTING: usize = usize::MAX - 1; // JOB before apply() picks its first step
 
@@ -212,6 +213,10 @@ pub(crate) fn rollback_box(_w: f32) -> Box4 {
     [X0 - 4.0, BTN_Y, X0 + 170.0, BTN_Y + BTN_H]
 }
 
+fn shortcuts_box() -> Box4 {
+    [X0 + 180.0, BTN_Y, X0 + 340.0, BTN_Y + BTN_H]
+}
+
 /// "Try for 15 minutes": where "Remove WinRust" is once something is installed, a bit wider.
 fn try_box() -> Box4 {
     [X0 - 4.0, BTN_Y, X0 + 330.0, BTN_Y + BTN_H]
@@ -235,6 +240,16 @@ const DESC_X: f32 = X0 + 232.0; // the short description column
 /// Settings gear after the name of the plugin that has settings (topbar): (plugin index, box).
 pub(crate) fn gear_box(w: f32) -> Option<(usize, Box4)> {
     let (k, i) = ready().enumerate().find(|&(_, i)| PLUGINS[i].settings)?;
+    let r = row_box(k, w);
+    Some((i, [DESC_X - 30.0, r[1] + 5.0, DESC_X - 6.0, r[3] - 5.0]))
+}
+
+/// Open-shortcuts button after the name of `rust-shortcuts` when installed.
+fn shortcuts_row_box(w: f32) -> Option<(usize, Box4)> {
+    let (k, i) = ready().enumerate().find(|&(_, i)| PLUGINS[i].name == "rust-shortcuts")?;
+    if !INSTALLED[i].load(Relaxed) {
+        return None;
+    }
     let r = row_box(k, w);
     Some((i, [DESC_X - 30.0, r[1] + 5.0, DESC_X - 6.0, r[3] - 5.0]))
 }
@@ -350,6 +365,7 @@ fn tile_color(name: &str) -> u32 {
         "rust-explorer" => rgb(255, 159, 10),
         "wiztree" => rgb(191, 90, 242),
         "photoview" => rgb(255, 55, 95),
+        "rust-shortcuts" => rgb(50, 173, 230),
         "debloat" => rgb(100, 210, 255),
         "purge" => rgb(255, 69, 58),
         _ => rgb(142, 142, 147),
@@ -499,6 +515,9 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             if n_inst > 0 {
                 let rb = rollback_box(w);
                 ui.text(t!("Удалить WinRust", "Remove WinRust", ja: "WinRust を削除", pt: "Remover a WinRust", zh: "移除 WinRust"), rb, 13.0, 400, if hot(ID_ROLLBACK) { lerp(BAD, TEXT, 0.3) } else { BAD }, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+                if winrust_common::shortcuts::tool_exe().is_some() {
+                    ui.text(t!("Горячие клавиши…", "Shortcuts…", ja: "ショートカット…", pt: "Atalhos…", zh: "快捷键设置…"), shortcuts_box(), 13.0, 600, if hot(ID_SHORTCUTS) { TEXT } else { ACCENT }, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+                }
             }
             let label = if custom {
                 t!("Далее", "Next", ja: "次へ", pt: "Avançar", zh: "下一步")
@@ -533,6 +552,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 ui.text(p.name, [NAME_X, r[1], DESC_X - 34.0, r[3]], 13.5, 600, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
                 if let Some((_, gb)) = gear.filter(|&(gi, _)| gi == i) {
                     ui.text_in("\u{E713}", gb, 14.0, 400, if hot(ID_GEAR) { TEXT } else { DIM }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
+                } else if let Some((_, sb)) = shortcuts_row_box(w).filter(|&(si, _)| si == i) {
+                    ui.text_in("\u{E8A7}", sb, 13.0, 400, if hot(ID_SHORTCUTS) { TEXT } else { ACCENT }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
                 }
                 let installed = INSTALLED[i].load(Relaxed);
                 let status = if to_rm.contains(&i) {
@@ -759,6 +780,9 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
             if n_inst && inside(rollback_box(w)) {
                 return Some(ID_ROLLBACK);
             }
+            if n_inst && winrust_common::shortcuts::tool_exe().is_some() && inside(shortcuts_box()) {
+                return Some(ID_SHORTCUTS);
+            }
             if !n_inst && inside(try_box()) {
                 return Some(ID_TRY);
             }
@@ -767,6 +791,9 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
         1 => {
             if gear_box(w).is_some_and(|(_, b)| inside(b)) {
                 return Some(ID_GEAR);
+            }
+            if shortcuts_row_box(w).is_some_and(|(_, b)| inside(b)) {
+                return Some(ID_SHORTCUTS);
             }
             if inside(all_box(w)) {
                 return Some(ID_ALL);
@@ -930,6 +957,9 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         }
         (_, ID_UPDATE) => {
             let _ = Command::new("explorer.exe").arg(format!("{}/latest", update::BASE)).spawn();
+        }
+        (_, ID_SHORTCUTS) => {
+            let _ = winrust_common::shortcuts::open_tool(None);
         }
         (0, ID_EXPRESS) | (0, ID_CUSTOM) => {
             CUSTOM.set(id == ID_CUSTOM);

@@ -11,6 +11,7 @@ pub(crate) unsafe fn style_menu() {
         fly::MItem::new(t!("Цвета и прозрачность", "Colors and transparency", ja: "色と透明度", pt: "Cores e transparência", zh: "颜色与透明度")).hint("›"),
         fly::MItem::new(t!("Сохранённые виды", "Saved looks", ja: "保存した外観", pt: "Aparências salvas", zh: "已保存的外观")).hint("›"),
         fly::MItem::new(t!("Язык", "Language", ja: "言語", pt: "Idioma", zh: "语言")).hint(i18n::lang().name()),
+        fly::MItem::new(t!("Горячие клавиши", "Keyboard shortcuts", ja: "キーボード ショートカット", pt: "Atalhos de teclado", zh: "快捷键")).hint("›"),
         fly::MItem::head(t!("Панель", "Bar", ja: "バー", pt: "Barra", zh: "任务栏")).sep(),
         fly::MItem::new(t!("Где панель", "Where the bar is", ja: "バーの位置", pt: "Onde fica a barra", zh: "任务栏位置")).hint(side_name(st::side())),
         fly::MItem::new(t!("Размер", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小")).hint(format!("{} · {} %", size_name(st::bar_size()), st::icon_size())),
@@ -24,16 +25,21 @@ pub(crate) unsafe fn style_menu() {
         2 => colors_page(),
         3 => templates_page(),
         4 => language_page(),
-        6 => side_page(),
-        7 => size_page(),
-        8 => buttons_page(),
-        9 => {
+        5 => {
+            if !i18n::shortcuts::open_tool(None) {
+                gear_page("\u{E765}", t!("Горячие клавиши", "Keyboard shortcuts", ja: "キーボード ショートカット", pt: "Atalhos de teclado", zh: "快捷键"), t!("Сначала установите rust-shortcuts", "Install rust-shortcuts first", ja: "先に rust-shortcuts をインストールしてください", pt: "Instale o rust-shortcuts primeiro", zh: "请先安装 rust-shortcuts"), vec![back()], |_| style_menu());
+            }
+        }
+        7 => side_page(),
+        8 => size_page(),
+        9 => buttons_page(),
+        10 => {
             st::set_autohide(!st::autohide()); // the reserved strip comes or goes with it
             relook(true);
             style_menu();
         }
-        10 => windows_page(),
-        11 => reset_page(),
+        11 => windows_page(),
+        12 => reset_page(),
         _ => {}
     });
 }
@@ -196,7 +202,7 @@ pub(crate) unsafe fn windows_page() {
         back(),
         fly::MItem::head(t!("Окна", "Windows", ja: "ウィンドウ", pt: "Janelas", zh: "窗口")).sep(),
         fly::MItem::new(t!("Прилипают к краям экрана и друг к другу", "Snap to screen edges and to each other", ja: "画面の端やほかのウィンドウに吸着", pt: "Grudam nas bordas da tela e umas nas outras", zh: "吸附到屏幕边缘和其他窗口")).on(crate::stick()),
-        fly::MItem::new(t!("Разложить открытые окна плиткой", "Tile the open windows", ja: "開いているウィンドウを並べて表示", pt: "Organizar as janelas abertas lado a lado", zh: "平铺打开的窗口")).hint("Ctrl+Alt+T"),
+        fly::MItem::new(t!("Разложить открытые окна плиткой", "Tile the open windows", ja: "開いているウィンドウを並べて表示", pt: "Organizar as janelas abertas lado a lado", zh: "平铺打开的窗口")).hint(i18n::shortcuts::get(i18n::shortcuts::Action::BarTile).display()),
         fly::MItem::head(t!("Несколько мониторов", "Several monitors", ja: "複数のモニター", pt: "Vários monitores", zh: "多显示器")),
         fly::MItem::new(t!("Панель на каждом мониторе", "A bar on every monitor", ja: "すべてのモニターにバー", pt: "Uma barra em cada monitor", zh: "每个显示器都有任务栏")).on(second::enabled()),
         fly::MItem::new(t!("Alt+Tab показывает окна только своего монитора", "Alt+Tab shows only the windows of its monitor", ja: "Alt+Tab はそのモニターのウィンドウだけを表示", pt: "Alt+Tab mostra só as janelas do próprio monitor", zh: "Alt+Tab 只显示本显示器上的窗口")).on(st::alttab_per_monitor()),

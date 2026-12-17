@@ -119,6 +119,7 @@ enum Cmd {
     Check,
     Install,
     Wallpaper,
+    OpenShortcuts(Option<&'static str>),
 }
 
 const CONFIRM_SECS: u32 = 15;
@@ -212,7 +213,7 @@ fn gb(bytes: u64) -> String {
 }
 
 /// Words that select each page, in the order of `pages()`.
-const PAGE_KEYS: [&[&str]; 9] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["update"], &["personal", "color", "theme"], &["about"]];
+const PAGE_KEYS: [&[&str]; 10] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["update"], &["personal", "color", "theme"], &["shortcut", "hotkey", "keyboard"], &["about"]];
 
 /// The page a name or an ms-settings: address points at; the first page when nothing matches.
 fn page_for(arg: &str) -> usize {
@@ -475,6 +476,7 @@ const NET_PAGE: usize = 3;
 const BT_PAGE: usize = 4;
 const APPS_PAGE: usize = 5;
 const WU_PAGE: usize = 6;
+const SHORTCUTS_PAGE: usize = 8;
 
 thread_local! { static EXPANDED: RefCell<Option<String>> = const { RefCell::new(None) } } // the adapter whose details show
 thread_local! { static RADIO: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) } }
@@ -701,6 +703,34 @@ fn wu_rows() -> Vec<Row> {
     rows
 }
 
+fn shortcuts_rows() -> Vec<Row> {
+    use winrust_common::shortcuts::{self as sc, TOOLS};
+    let installed = sc::tool_exe().is_some();
+    let custom = sc::ALL.iter().filter(|&&a| sc::get(a) != a.default()).count();
+    let status = if !installed {
+        t!("Не установлено", "Not installed", ja: "未インストール", pt: "Não instalado", zh: "未安装").into()
+    } else if custom == 0 {
+        t!("По умолчанию", "Defaults", ja: "既定", pt: "Padrão", zh: "默认").into()
+    } else {
+        tf!("Изменено: {}", "Modified: {}", ja: "変更: {}", pt: "Alterados: {}", zh: "已修改：{}", custom)
+    };
+    let mut rows = vec![Row::Item(t!("Открыть настройку клавиш…", "Open WinRust Shortcuts…", ja: "ショートカット設定を開く…", pt: "Abrir Atalhos da WinRust…", zh: "打开快捷键设置工具…").into(), status, Cmd::OpenShortcuts(None))];
+    let tools: Vec<_> = TOOLS.into_iter().filter(|t| t.is_installed()).collect();
+    if tools.is_empty() {
+        rows.push(Row::Info(t!("Установленные инструменты", "Installed tools", ja: "インストール済みツール", pt: "Ferramentas instaladas", zh: "已安装工具").into(), t!("Не найдены", "None found", ja: "見つかりません", pt: "Nenhuma encontrada", zh: "未找到").into()));
+        return rows;
+    }
+    for tool in tools {
+        rows.push(Row::Header(tool.name().into()));
+        for &act in &sc::ALL {
+            if act.tool() == tool {
+                rows.push(Row::Item(act.label().into(), sc::get(act).display(), Cmd::OpenShortcuts(Some(tool.id()))));
+            }
+        }
+    }
+    rows
+}
+
 /// The rows of the pages that change by themselves; the others are built once.
 fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<Vec<Row>> {
     match page {
@@ -711,6 +741,7 @@ fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<Vec<Row>> {
         BT_PAGE => Some(bt_rows()),
         APPS_PAGE => Some(apps_rows(apps.get_or_insert_with(ext::programs))),
         WU_PAGE => Some(wu_rows()),
+        SHORTCUTS_PAGE => Some(shortcuts_rows()),
         _ => None,
     }
 }
@@ -742,6 +773,10 @@ fn pages() -> Vec<Page> {
                 toggle_row(t!("Эффекты прозрачности", "Transparency effects", ja: "透明効果", pt: "Efeitos de transparência", zh: "透明效果"), PERSONALIZE, "EnableTransparency", 1, 1),
                 toggle_row(t!("Акцентный цвет на заголовках окон", "Accent color on title bars", ja: "タイトル バーにアクセント カラーを表示", pt: "Cor de destaque nas barras de título", zh: "标题栏上的强调色"), r"Software\Microsoft\Windows\DWM", "ColorPrevalence", 1, 0),
             ],
+        },
+        Page {
+            title: t!("Горячие клавиши", "Shortcuts", ja: "ショートカット", pt: "Atalhos", zh: "快捷键").into(),
+            rows: shortcuts_rows(),
         },
         Page {
             title: t!("О системе", "About", ja: "バージョン情報", pt: "Sobre", zh: "关于").into(),
@@ -790,7 +825,7 @@ fn theme() -> Theme {
 use winrust_common::style::rgb;
 
 /// Icon and tile colour of each page, in the order of `pages()` (the coloured squares of macOS' System Settings).
-const ICONS: [(&str, u32); 9] = [
+const ICONS: [(&str, u32); 10] = [
     ("\u{E7F4}", rgb(10, 132, 255)),
     ("\u{E767}", rgb(255, 55, 95)),
     ("\u{E7E8}", rgb(48, 209, 88)),
@@ -799,6 +834,7 @@ const ICONS: [(&str, u32); 9] = [
     ("\u{E71D}", rgb(255, 159, 10)),
     ("\u{E895}", rgb(52, 199, 89)),
     ("\u{E771}", rgb(191, 90, 242)),
+    ("\u{E765}", rgb(50, 173, 230)),
     ("\u{E946}", rgb(142, 142, 147)),
 ];
 
@@ -1488,6 +1524,11 @@ unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         wu::install(ping);
                         ping();
                     }
+                    Cmd::OpenShortcuts(tool) => {
+                        if !winrust_common::shortcuts::open_tool(tool) {
+                            say(t!("Установите rust-shortcuts через установщик WinRust.", "Install rust-shortcuts from the WinRust setup.", ja: "WinRust セットアップから rust-shortcuts をインストールしてください。", pt: "Instale o rust-shortcuts pelo instalador da WinRust.", zh: "请先通过 WinRust 安装程序安装 rust-shortcuts。").into());
+                        }
+                    }
                     Cmd::Uninstall(_) | Cmd::BtUnpair(_) => {}
                 }
             }
@@ -1744,6 +1785,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             winrust_common::style::reload(); // the style changed in the topbar menu: repaint in it
             frame(hwnd);
             InvalidateRect(hwnd, null(), 0);
+            return 0;
+        }
+        if msg == winrust_common::shortcuts::msg() {
+            winrust_common::shortcuts::reload();
+            if APP.with_borrow(|a| a.page == SHORTCUTS_PAGE) {
+                refresh_page(hwnd);
+            } else {
+                InvalidateRect(hwnd, null(), 0);
+            }
             return 0;
         }
         match msg {
@@ -2179,7 +2229,8 @@ mod tests {
         assert_eq!(os_name("Windows 10 Pro", 26100), "Windows 11 Pro");
         assert_eq!(os_name("Windows 10 Pro", 19045), "Windows 10 Pro");
         assert_eq!(gb(16 << 30), "16.0 GB");
-        assert_eq!((page_for("ms-settings:about"), page_for("more"), page_for("ms-settings:display"), page_for("")), (8, 0, 0, 0));
+        assert_eq!((page_for("ms-settings:about"), page_for("more"), page_for("ms-settings:display"), page_for("")), (9, 0, 0, 0));
+        assert_eq!(page_for("ms-settings:shortcuts"), SHORTCUTS_PAGE);
         assert_eq!((page_for("ms-settings:sound"), page_for("ms-settings:personalization-colors")), (1, 7));
         assert_eq!((page_for("bluetooth"), page_for("apps"), page_for("update"), page_for("network")), (BT_PAGE, APPS_PAGE, WU_PAGE, NET_PAGE));
         assert_eq!((page_for("ms-settings:powersleep"), page_for("ms-settings:storagesense")), (2, 2));

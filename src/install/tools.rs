@@ -15,6 +15,10 @@ pub(crate) fn st_dir() -> PathBuf {
     program_files().join("rust-settings")
 }
 
+pub(crate) fn ks_dir() -> PathBuf {
+    program_files().join("rust-shortcuts")
+}
+
 pub(crate) fn pu_dir() -> PathBuf {
     program_files().join("purge")
 }
@@ -54,6 +58,15 @@ pub(crate) fn st_uninstall() -> Result<(), String> {
     // what the night-light switch left for the user: its autostart value and its setting
     let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "WinRustNightLight", "/f"]);
     let _ = run("reg", &["delete", r"HKCU\Software\WinRust\NightLight", "/f"]);
+    Ok(())
+}
+
+pub(crate) fn ks_install() -> Result<(), String> {
+    tool_install("rust-shortcuts.exe", &ks_dir(), Some("WinRust Shortcuts"))
+}
+
+pub(crate) fn ks_uninstall() -> Result<(), String> {
+    tool_remove("rust-shortcuts.exe", &ks_dir(), Some("WinRust Shortcuts"));
     Ok(())
 }
 

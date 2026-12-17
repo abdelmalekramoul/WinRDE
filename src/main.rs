@@ -141,12 +141,22 @@ const PLUGINS: &[Plugin] = &[
     Plugin {
         name: "rust-settings",
         desc: Tr("Параметры на Rust: экран (разрешение, частота), звук (громкость), тема, о системе. Win+I и меню панели открывают их, а не Параметры Windows, поэтому Проводник не нужен. Остальные разделы открывают системные.", "Settings in Rust: display (resolution, refresh rate), sound (volume), theme, about. Win+I and the bar menus open it instead of Windows Settings, so Explorer is not needed. Other pages open the system ones.", "Rust 製の設定: ディスプレイ (解像度、リフレッシュ レート)、サウンド (音量)、テーマ、バージョン情報。Win+I とバーのメニューが Windows の設定の代わりにこれを開くため、エクスプローラーは不要です。その他のページはシステムの設定を開きます。", "Configurações em Rust: tela (resolução, taxa de atualização), som (volume), tema, sobre. Win+I e os menus da barra a abrem no lugar das Configurações do Windows, então o Explorer não é necessário. As outras páginas abrem as do sistema.", "用 Rust 写的设置：显示（分辨率、刷新率）、声音（音量）、主题、关于。Win+I 和栏上的菜单会打开它而不是 Windows 设置，因此不需要资源管理器。其它页面仍然打开系统自带的。"),
-        warn: Tr("Ничего системного не меняется: файл в Program Files и ярлык «WinRust Settings» в меню Пуск. Win+I начинает открывать это окно; удалите плагин, и всё вернётся.", "Nothing in the system is changed: a file in Program Files and a 'WinRust Settings' Start menu shortcut. Win+I starts opening this window; uninstall the plugin and it goes back.", "システムは何も変更されません: Program Files 内のファイルと、スタート メニューの「WinRust Settings」ショートカットのみです。Win+I でこのウィンドウが開くようになります。プラグインをアンインストールすると元に戻ります。", "Nada no sistema é alterado: um arquivo em Program Files e um atalho 'WinRust Settings' no menu Iniciar. O Win+I passa a abrir esta janela; desinstale o plugin e ele volta ao normal.", "不更改系统里的任何东西：只在 Program Files 里放一个文件，并建一个「WinRust Settings」开始菜单快捷方式。Win+I 会开始打开这个窗口；卸载插件后就会恢复原状。"),
+        warn: Tr("Ничего системного не меняется: файл в Program Files и ярлык «WinRust Settings» в меню Пуск. Win+I начинает открывать их; удалите плагин, и всё вернётся.", "Nothing in the system is changed: a file in Program Files and a 'WinRust Settings' Start menu shortcut. Win+I starts opening this window; uninstall the plugin and it goes back.", "システムは何も変更されません: Program Files 内のファイルと、スタート メニューの「WinRust Settings」ショートカットのみです。Win+I でこのウィンドウが開くようになります。プラグインをアンインストールすると元に戻ります。", "Nada no sistema é alterado: um arquivo em Program Files e um atalho 'WinRust Settings' no menu Iniciar. O Win+I passa a abrir esta janela; desinstale o plugin e ele volta ao normal.", "不更改系统里的任何东西：只在 Program Files 里放一个文件，并建一个「WinRust Settings」开始菜单快捷方式。Win+I 会开始打开这个窗口；卸载插件后就会恢复原状。"),
         installed: || st_dir().join("rust-settings.exe").is_file(),
         actions: Some((st_install, st_uninstall)),
         settings: false,
         bulk: true,
         glyph: "\u{E713}", // settings
+    },
+    Plugin {
+        name: "rust-shortcuts",
+        desc: Tr("Настройка горячих клавиш для всех установленных программ WinRust: глобальные и внутри окон, с проверкой конфликтов.", "Shortcut settings for every installed WinRust tool: global and in-window keys, with conflict checks.", "インストール済みのすべての WinRust ツールのショートカット設定: グローバルとウィンドウ内、競合チェック付き。", "Configuração de atalhos para todos os programas da WinRust instalados: globais e por janela, com detecção de conflitos.", "为所有已安装的 WinRust 工具调整快捷键：涵盖全局热键与窗口内快捷键，并支持冲突检测。"),
+        warn: Tr("Ничего системного не меняется: файл в Program Files и ярлык «WinRust Shortcuts» в меню Пуск.", "Nothing in the system is changed: a file in Program Files and a 'WinRust Shortcuts' Start menu shortcut.", "システムは何も変更されません: Program Files 内のファイルと、スタート メニューの「WinRust Shortcuts」ショートカットのみです。", "Nada no sistema é alterado: um arquivo em Program Files e um atalho 'WinRust Shortcuts' no menu Iniciar.", "不更改系统里的任何东西：只在 Program Files 里放一个文件，并建一个「WinRust Shortcuts」开始菜单快捷方式。"),
+        installed: || ks_dir().join("rust-shortcuts.exe").is_file(),
+        actions: Some((ks_install, ks_uninstall)),
+        settings: false,
+        bulk: true,
+        glyph: "\u{E765}", // keyboard
     },
     Plugin {
         name: "debloat",

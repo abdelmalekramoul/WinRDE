@@ -578,16 +578,29 @@ impl App {
     }
 
     pub fn on_key(&self, hwnd: HWND, vk: u32) {
+        use winrust_common::shortcuts::{current_mods, get, Action};
+        let mods = current_mods();
         let ctrl = unsafe { GetKeyState(VK_CONTROL) } < 0;
         let (page, n) = {
             let ui = self.ui.borrow();
             (ui.page, ui.rows.len())
         };
-        if ctrl && vk == 'F' as u32 && self.ui.borrow().page_has_search() {
+        if get(Action::TaskmgrSearch).matches(mods, vk) && self.ui.borrow().page_has_search() {
             unsafe { SetFocus(self.search.handle.hwnd().unwrap_or(hwnd)) };
             return;
         }
+        let _ = ctrl;
         if !self.ui.borrow().has_table() || n == 0 {
+            return;
+        }
+        if get(Action::TaskmgrEndTask).matches(mods, vk) {
+            self.do_act(Act::EndTask);
+            self.invalidate();
+            return;
+        }
+        if get(Action::TaskmgrRefresh).matches(mods, vk) {
+            self.tick();
+            self.invalidate();
             return;
         }
         let cur = {
@@ -611,14 +624,6 @@ impl App {
                         self.toggle_expand(&k);
                     }
                 }
-                None
-            }
-            VK_DELETE => {
-                self.do_act(Act::EndTask);
-                None
-            }
-            VK_F5 => {
-                self.tick();
                 None
             }
             _ => None,
