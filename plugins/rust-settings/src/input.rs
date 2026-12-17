@@ -156,6 +156,7 @@ pub(super) unsafe fn goto(hwnd: HWND, i: usize) {
                 if ext::TEMP_BYTES.load(std::sync::atomic::Ordering::Relaxed) == u64::MAX {
                     ext::measure_temp(ping);
                 }
+                ext::measure_bin(ping);
             }
             _ => {}
         }
