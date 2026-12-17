@@ -998,7 +998,19 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
             repaint();
         }
         (_, ID_UPDATE) => {
-            let _ = Command::new("explorer.exe").arg(format!("{}/latest", update::BASE)).spawn();
+            // The user decides: Yes downloads the new signed setup, checks it and opens it in place of this one;
+            // No leaves everything as it is. If the download fails the release page opens instead.
+            let Some(v) = update::NEWER.lock().unwrap().clone() else { return };
+            let question = tf!("Доступна новая версия {}. Скачать и открыть её сейчас?", "Version {} is available. Download it and open it now?", ja: "新しいバージョン {} があります。今ダウンロードして開きますか？", pt: "A versão {} está disponível. Baixar e abrir agora?", zh: "有新版本 {}。现在下载并打开吗？", v);
+            let title = wide("WinRDE");
+            if MessageBoxW(hwnd, wide(&question).as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONQUESTION) == IDYES {
+                match update::download_latest().and_then(|exe| Command::new(exe).spawn().map(|_| ()).map_err(|e| e.to_string())) {
+                    Ok(()) => PostQuitMessage(0),
+                    Err(_) => {
+                        let _ = Command::new("explorer.exe").arg(format!("{}/latest", update::BASE)).spawn();
+                    }
+                }
+            }
         }
         (0, ID_EXPRESS | ID_CUSTOM | ID_SAFE) => {
             INSTALL_MODE.set(id);

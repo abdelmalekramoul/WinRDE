@@ -11,9 +11,10 @@ mod swap;
 use manifest::{sha256_hex, verify, ver};
 use swap::swap_all;
 
-/// The owner's ed25519 public key (`winrust-sign keygen`). The private half never enters the repository.
+/// The owner's ed25519 public key (`winrust-sign keygen`). The private half never enters the repository: the release
+/// workflow reads it from the repository secret UPDATE_SIGNING_KEY.
 const KEY: &str = include_str!("../../update-key.pub");
-pub(crate) const BASE: &str = "https://github.com/Lemxy/WinRust/releases";
+pub(crate) const BASE: &str = "https://github.com/abdelmalekramoul/WinRDE/releases";
 const TASK: &str = "WinRust-update";
 /// The "Installed apps" entry: WinRust can be removed from Windows Settings even when the downloaded exe is gone (#178).
 const ARP: &str = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WinRust";
@@ -153,6 +154,25 @@ pub(crate) fn look_for_update() -> Option<String> {
     r
 }
 
+/// The user chose to update: the newest signed release's WinRust.exe is downloaded into a temporary folder and checked
+/// against the signed manifest (the same check as the automatic update); returns its path. Nothing is installed here.
+pub(crate) fn download_latest() -> Result<PathBuf, String> {
+    let work = env::temp_dir().join(format!("winrde-update-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&work);
+    fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
+    let (mt, ms) = (work.join("manifest.txt"), work.join("manifest.sig"));
+    fetch(&format!("{BASE}/latest/download/manifest.txt"), &mt)?;
+    fetch(&format!("{BASE}/latest/download/manifest.sig"), &ms)?;
+    let m = verify(&fs::read(&mt).map_err(|e| e.to_string())?, &fs::read_to_string(&ms).map_err(|e| e.to_string())?, KEY)?;
+    let sha = m.files.iter().find(|(_, n)| n == "WinRust.exe").map(|(s, _)| s.clone()).ok_or("the release has no WinRust.exe")?;
+    let exe = work.join("WinRust.exe");
+    fetch(&format!("{BASE}/download/{}/WinRust.exe", m.version), &exe)?;
+    if sha256_hex(&fs::read(&exe).map_err(|e| e.to_string())?) != sha {
+        return Err("the download does not match the signed manifest".into());
+    }
+    Ok(exe)
+}
+
 fn check(work: &Path) -> Result<String, String> {
     let (mt, ms) = (work.join("manifest.txt"), work.join("manifest.sig"));
     fetch(&format!("{BASE}/latest/download/manifest.txt"), &mt)?;
@@ -242,7 +262,7 @@ fn enable() -> Result<(), String> {
     }
     let exe = self_exe().display().to_string();
     let uninstall = format!("\"{exe}\" rollback --yes");
-    let vals = [("DisplayName", "REG_SZ", "WinRust"), ("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION")), ("Publisher", "REG_SZ", "Lemxy"), ("DisplayIcon", "REG_SZ", &exe), ("UninstallString", "REG_SZ", &uninstall), ("NoModify", "REG_DWORD", "1"), ("NoRepair", "REG_DWORD", "1")];
+    let vals = [("DisplayName", "REG_SZ", "WinRust"), ("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION")), ("Publisher", "REG_SZ", "abdelmalekramoul"), ("DisplayIcon", "REG_SZ", &exe), ("UninstallString", "REG_SZ", &uninstall), ("NoModify", "REG_DWORD", "1"), ("NoRepair", "REG_DWORD", "1")];
     for (name, kind, data) in vals {
         soft(t!("нет записи в «Установленных приложениях»", "no entry in Installed apps", ja: "インストール済みアプリに登録されませんでした", pt: "sem entrada em Aplicativos instalados", zh: "未添加到“已安装的应用”", es: "no hay entrada en Aplicaciones instaladas", de: "kein Eintrag unter „Installierte Apps“", fr: "aucune entrée dans les applications installées", tr: "Yüklü uygulamalar listesinde kayıt yok", tw: "「已安裝的應用程式」中沒有項目"), run("reg", &["add", ARP, "/v", name, "/t", kind, "/d", data, "/f"]));
     }

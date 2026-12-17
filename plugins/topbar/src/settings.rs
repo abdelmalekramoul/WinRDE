@@ -276,10 +276,12 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             let icons: Vec<_> = [50u8, 60, 70, 80, 90, 100].into_iter().map(|v| (v, pct(v))).collect();
             let mut app_icons = vec![(0u32, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动").to_string())];
             app_icons.extend(crate::APP_ICON_SIZES.iter().map(|&v| (v, format!("{v} px"))));
-            let mut bar_pcts = vec![(0u32, t!("Ступени", "Steps", ja: "段階", pt: "Níveis", zh: "档位").to_string())];
-            bar_pcts.extend([70u32, 85, 100, 125, 150, 200].into_iter().map(|v| (v, format!("{v}%"))));
-            let mut icon_gaps = vec![(0u32, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动").to_string())];
-            icon_gaps.extend([2u32, 6, 8, 12, 16, 24].into_iter().map(|v| (v, format!("{v} px"))));
+            // "free" controls: − / the value / + / back to automatic, one click = 5 % (bar) or 1 px (gap)
+            let auto = t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动").to_string();
+            let bar_now = crate::opt(Opt::BarPct);
+            let bar_ctl = [(0u8, "−".to_string()), (1, if bar_now == 0 { t!("Ступени", "Steps", ja: "段階", pt: "Níveis", zh: "档位").to_string() } else { format!("{bar_now}%") }), (2, "+".to_string()), (3, auto.clone())];
+            let gap_now = crate::opt(Opt::IconGap);
+            let gap_ctl = [(0u8, "−".to_string()), (1, if gap_now == 0 { auto.clone() } else { format!("{gap_now} px") }), (2, "+".to_string()), (3, auto.clone())];
             let texts: Vec<_> = [85u32, 100, 110, 125].into_iter().map(|v| (v, pct(v))).collect();
             let mut rows = vec![
                 head(t!("Положение", "Position", ja: "位置", pt: "Posição", zh: "位置", es: "Posición", tr: "Konum", tw: "位置", ko: "위치")),
@@ -303,15 +305,21 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     st::set_bar_size(n);
                     relook(true);
                 }),
-                choice(t!("Размер панели, %", "Bar size, %", ja: "バーのサイズ (%)", pt: "Tamanho da barra, %", zh: "任务栏大小 (%)"), &bar_pcts, crate::opt(Opt::BarPct), |v| {
-                    crate::set_opt(Opt::BarPct, v); // 0 = the steps above; the bar's reserved strip follows
+                choice(t!("Размер панели, %", "Bar size, %", ja: "バーのサイズ (%)", pt: "Tamanho da barra, %", zh: "任务栏大小 (%)"), &bar_ctl, 1u8, |k| {
+                    let cur = crate::opt(Opt::BarPct);
+                    let base = if cur == 0 { 100 } else { cur };
+                    let to = match k { 0 => base.saturating_sub(5).max(bar_scale::PCT_MIN), 2 => (base + 5).min(bar_scale::PCT_MAX), 3 => 0, _ => return };
+                    crate::set_opt(Opt::BarPct, to); // 0 = the small / normal / large steps above; the reserved strip follows
                     reload_icons();
                     refresh_buttons();
                     second::invalidate();
                     relook(true);
                 }),
-                choice(t!("Расстояние между значками", "Space between icons", ja: "アイコンの間隔", pt: "Espaço entre os ícones", zh: "图标间距"), &icon_gaps, crate::opt(Opt::IconGap), |v| {
-                    crate::set_opt(Opt::IconGap, v); // never below 2 px (bar_scale::gap_px), so icons cannot overlap
+                choice(t!("Расстояние между значками", "Space between icons", ja: "アイコンの間隔", pt: "Espaço entre os ícones", zh: "图标间距"), &gap_ctl, 1u8, |k| {
+                    let cur = crate::opt(Opt::IconGap);
+                    let base = if cur == 0 { bar_scale::GAP_DEFAULT as u32 } else { cur };
+                    let to = match k { 0 => base.saturating_sub(1).max(bar_scale::GAP_MIN as u32), 2 => (base + 1).min(bar_scale::GAP_MAX as u32), 3 => 0, _ => return }; // never under 2 px: icons cannot overlap
+                    crate::set_opt(Opt::IconGap, to);
                     refresh_buttons();
                     second::invalidate();
                     relook(false);

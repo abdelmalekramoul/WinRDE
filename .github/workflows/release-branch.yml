@@ -1,4 +1,6 @@
-# Builds this branch and publishes the installer as a GitHub release, on every push to it (and by hand).
+# Builds this branch and publishes the installer as the newest GitHub release, on every push to it (and by hand).
+# The installer's updater reads the latest release: manifest.txt + manifest.sig (signed with the repository secret
+# UPDATE_SIGNING_KEY, whose public half is update-key.pub) and WinRust.exe. Every run gets a higher version, v0.9.<run>.
 # It lives only on this branch: main keeps the original workflow and is never touched.
 name: release-branch
 on:
@@ -12,7 +14,16 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
+    env:
+      SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
     steps:
+      - name: Check the signing key
+        shell: bash
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::Add the repository secret UPDATE_SIGNING_KEY (Settings > Secrets and variables > Actions): without it the updater would refuse this release."
+            exit 1
+          fi
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
         with:
@@ -20,24 +31,40 @@ jobs:
             .
             plugins/rust-search
             plugins/chrome-rs
+      - name: Set the version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = "0.9.${{ github.run_number }}"
+          $toml = Get-Content Cargo.toml -Raw
+          $toml = [regex]::Replace($toml, '(?m)^version = "[^"]*"', "version = `"$v`"", 1)
+          [IO.File]::WriteAllText("$PWD\Cargo.toml", $toml)
+          "tag=v$v" >> $env:GITHUB_OUTPUT
       - name: Build all (plugins, payload, installer)
         run: powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
-      - name: Name the release
-        id: ver
-        shell: bash
-        run: |
-          v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          echo "tag=v${v}-sections-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
-      - name: Publish the release
-        shell: bash
+      - name: Sign and publish the release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.ver.outputs.tag }}" target/release/plugin-launcher.exe \
-            --target "${{ github.sha }}" \
-            --title "WinRDE ${{ steps.ver.outputs.tag }}" \
-            --notes "Build of branch ${{ github.ref_name }} (commit ${{ github.sha }}): bar size in percent, icon spacing, pin grouping fix." \
-            --prerelease
+          $tag = "${{ steps.ver.outputs.tag }}"
+          $dir = Join-Path $env:RUNNER_TEMP "release"
+          New-Item -ItemType Directory $dir | Out-Null
+          $exe = Join-Path $dir "WinRust.exe"
+          Copy-Item target\release\plugin-launcher.exe $exe
+          $sha = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          $manifest = Join-Path $dir "manifest.txt"
+          [IO.File]::WriteAllText($manifest, "winrust-manifest 1`nversion $tag`n$sha WinRust.exe`n", (New-Object Text.UTF8Encoding $false))
+          $keyFile = Join-Path $env:RUNNER_TEMP "update-signing.key"
+          [IO.File]::WriteAllText($keyFile, $env:SIGNING_KEY.Trim())
+          $env:WINRUST_SIGNING_KEY = $keyFile
+          cargo build --release -p winrust-sign
+          if ($LASTEXITCODE) { throw "winrust-sign build failed" }
+          & target\release\winrust-sign.exe sign $manifest (Join-Path $dir "manifest.sig")
+          if ($LASTEXITCODE) { throw "signing failed: is UPDATE_SIGNING_KEY the 64-character hex private key?" }
+          Remove-Item $keyFile
+          gh release create $tag (Get-ChildItem $dir | ForEach-Object FullName) --target "${{ github.sha }}" --title "WinRDE $tag" --notes "Build of branch ${{ github.ref_name }} (commit ${{ github.sha }})." --latest
+          if ($LASTEXITCODE) { throw "gh release create failed" }
       # After the release, so a lint warning cannot keep the exe from you; read this step's result in the run.
       - name: Clippy and tests
         continue-on-error: true
