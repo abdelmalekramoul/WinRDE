@@ -50,6 +50,44 @@ pub(super) fn icon_of(p: &PathBuf, dir: bool) -> i32 {
     fi.iIcon
 }
 
+fn apply_row_icon(st: &mut State, dir: &std::path::Path, i: usize, name: &str, is_dir: bool, icon: i32) {
+    if st.dir != dir { return; }
+    if let Some(r) = st.rows.get_mut(i).filter(|r| r.name == name && r.dir == is_dir && r.icon < 0) {
+        r.icon = icon;
+    }
+}
+
+/// Writes a resolved icon index back to row `i` only if the folder and row identity still match (#722).
+pub(super) fn store_row_icon(dir: &std::path::Path, i: usize, name: &str, is_dir: bool, icon: i32) {
+    ST.with(|c| if let Ok(mut st) = c.try_borrow_mut() {
+        apply_row_icon(&mut st, dir, i, name, is_dir, icon);
+    });
+}
+
+fn row_icon_with(cell: &RefCell<State>, i: usize, resolve: impl FnOnce(&PathBuf, bool) -> i32) -> i32 {
+    let snap = cell.try_borrow().ok().and_then(|st| {
+        let r = st.rows.get(i)?;
+        if r.hdr { return Some(Err(I_IMAGENONE)); }
+        if r.icon >= 0 { return Some(Err(r.icon)); }
+        Some(Ok((st.dir.clone(), r.name.clone(), r.dir)))
+    });
+    let (dir, name, is_dir) = match snap {
+        Some(Ok(v)) => v,
+        Some(Err(idx)) => return idx,
+        None => return -1,
+    };
+    let idx = resolve(&dir.join(&name), is_dir);
+    if let Ok(mut st) = cell.try_borrow_mut() {
+        apply_row_icon(&mut st, &dir, i, &name, is_dir, idx);
+    }
+    idx
+}
+
+/// Returns the cached system icon index for row `i`, resolving it outside `ST`'s borrow so Shell COM re-entrancy cannot panic (#722).
+pub(super) fn row_icon(i: usize) -> i32 {
+    ST.with(|c| row_icon_with(c, i, icon_of))
+}
+
 /// The tabs are painted by the chrome window from State.tabs: "setting a tab's text" is just a repaint.
 pub(super) fn tab_text(tab: HWND, _i: usize, _text: &str, _insert: bool) {
     if !tab.is_null() { unsafe { InvalidateRect(tab, ptr::null(), 0) }; }
@@ -159,4 +197,50 @@ pub(super) fn toggle_view(h: HWND) {
     ui::row_height(list, !on);
     put(list, LVM_SETVIEW, if on { LV_VIEW_ICON } else { LV_VIEW_DETAILS } as usize, 0);
     reload(h);
+}
+
+#[cfg(test)]
+mod icon_reentrancy_tests {
+    use super::*;
+
+    fn sample_state(dir: &str, names: &[&str]) -> RefCell<State> {
+        RefCell::new(State {
+            list: ptr::null_mut(), tab: ptr::null_mut(), edit: ptr::null_mut(),
+            dir: PathBuf::from(dir),
+            rows: names.iter().map(|&n| Row { name: n.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false }).collect(),
+            thumbs: false, himl: 0, tabs: vec![], active: 0, hist: Hist::default(),
+        })
+    }
+
+    #[test]
+    fn row_icon_drops_borrow_before_resolving() {
+        let cell = sample_state(r"C:\Desktop", &["app.lnk"]);
+        let idx = row_icon_with(&cell, 0, |_, _| {
+            // Simulates a Shell COM message pump re-entering the window proc and borrowing ST mutably.
+            assert_eq!(cell.borrow_mut().rows.len(), 1);
+            42
+        });
+        assert_eq!(idx, 42);
+        assert_eq!(cell.borrow().rows[0].icon, 42);
+        // Subsequent lookup hits cache without invoking resolve again.
+        assert_eq!(row_icon_with(&cell, 0, |_, _| panic!("must use cached icon")), 42);
+    }
+
+    #[test]
+    fn row_icon_ignores_stale_write_after_reentrant_reload() {
+        let cell = sample_state(r"C:\Desktop", &["old.lnk"]);
+        let idx = row_icon_with(&cell, 0, |_, _| {
+            cell.borrow_mut().rows[0].name = "new.lnk".into();
+            7
+        });
+        assert_eq!(idx, 7);
+        assert_eq!(cell.borrow().rows[0].icon, -1, "renamed/replaced row must not get stale icon");
+
+        let moved = sample_state(r"C:\Desktop", &["app.lnk"]);
+        row_icon_with(&moved, 0, |_, _| {
+            moved.borrow_mut().dir = PathBuf::from(r"C:\Other");
+            9
+        });
+        assert_eq!(moved.borrow().rows[0].icon, -1, "different folder must not get stale icon");
+    }
 }

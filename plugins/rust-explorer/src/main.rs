@@ -1395,12 +1395,7 @@ mod desk {
     /// Moves icons that OLE cannot drag: waits for the button, then places them.
     pub fn drag_icon(h: HWND, list: HWND) {
         let first = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
-        let sys_idx = ST.with_borrow_mut(|st| {
-            let dir = st.dir.clone();
-            let r = st.rows.get_mut(usize::try_from(first).ok()?)?;
-            if r.icon < 0 { r.icon = icon_of(&dir.join(&r.name), r.dir); }
-            Some(r.icon)
-        }).unwrap_or(-1);
+        let sys_idx = usize::try_from(first).map_or(-1, row_icon);
         unsafe {
             SetCapture(h as _);
             let mut m: MSG = std::mem::zeroed();

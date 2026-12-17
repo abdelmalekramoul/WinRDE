@@ -139,13 +139,13 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
             }
             LVN_GETDISPINFOW => {
                 let it = &mut (*(lp as *mut NMLVDISPINFOW)).item;
-                // a request that arrives while ST is borrowed is skipped; the list repaints later
-                ST.with(|c| {
-                    let Ok(mut st) = c.try_borrow_mut() else { return };
+                // a request that arrives while ST is borrowed is skipped; icon extraction runs outside the borrow (#722)
+                let need_icon = ST.with(|c| {
+                    let Ok(mut st) = c.try_borrow_mut() else { return None };
                     let State { dir, rows, thumbs, .. } = &mut *st;
                     let drives = this_pc(dir) && !ui::searching();
-                    let Some(i) = usize::try_from(it.iItem).ok() else { return };
-                    let Some(r) = rows.get_mut(i) else { return };
+                    let i = usize::try_from(it.iItem).ok()?;
+                    let r = rows.get_mut(i)?;
                     if it.mask & LVIF_TEXT != 0 && it.cchTextMax > 0 {
                         let s = if drives { ui::drive_text(&r.name, it.iSubItem) }
                             else if r.hdr { if it.iSubItem == 0 { r.name[1..].to_string() } else { String::new() } }
@@ -154,7 +154,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         ptr::copy_nonoverlapping(u.as_ptr(), it.pszText, u.len());
                         *it.pszText.add(u.len()) = 0;
                     }
-                    if r.hdr { if it.mask & LVIF_IMAGE != 0 { it.iImage = I_IMAGENONE; } return; }
+                    if r.hdr { if it.mask & LVIF_IMAGE != 0 { it.iImage = I_IMAGENONE; } return None; }
                     if it.mask & LVIF_IMAGE != 0 && *thumbs && !drives {
                         if r.thumb == -2 {
                             r.thumb = -1;
@@ -162,10 +162,21 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         }
                         it.iImage = if r.thumb >= 0 { r.thumb } else { I_IMAGENONE };
                     } else if it.mask & LVIF_IMAGE != 0 {
-                        if r.icon < 0 { r.icon = icon_of(&dir.join(&r.name), r.dir); }
-                        it.iImage = if desk() { desktop_icon(r.icon) } else { r.icon };
+                        return Some((r.icon, (r.icon < 0).then(|| (dir.clone(), r.name.clone(), r.dir)), i));
                     }
+                    None
                 });
+                if let Some((cached, fetch, i)) = need_icon {
+                    let sys = match fetch {
+                        Some((dir, name, is_dir)) => {
+                            let idx = icon_of(&dir.join(&name), is_dir);
+                            store_row_icon(&dir, i, &name, is_dir, idx);
+                            idx
+                        }
+                        None => cached,
+                    };
+                    it.iImage = if desk() { desktop_icon(sys) } else { sys };
+                }
             }
             LVN_ODFINDITEMW if nm.hwndFrom == list => {
                 // typing a name in the list selects the matching row (#130); -1 = no match, the selection stays
@@ -241,12 +252,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     if desk() { let p = (*(lp as *const NMLISTVIEW)).ptAction; desk::drag_start((p.x, p.y)); }
                     let drag_bmp = if desk() {
                         let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
-                        let sys = ST.with_borrow_mut(|st| {
-                            let dir = st.dir.clone();
-                            let r = st.rows.get_mut(usize::try_from(i).ok()?)?;
-                            if r.icon < 0 { r.icon = icon_of(&dir.join(&r.name), r.dir); }
-                            Some(r.icon)
-                        }).unwrap_or(-1);
+                        let sys = usize::try_from(i).map_or(-1, row_icon);
                         let px = ui::sc(desk_metrics::desktop_metrics(desktop_scale()).0).max(1);
                         (sys >= 0).then(|| desk_icons::make_drag_hbitmap(sys, px, paths.len()))
                     } else { None };

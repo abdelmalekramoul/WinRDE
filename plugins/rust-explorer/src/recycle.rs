@@ -328,13 +328,22 @@ unsafe fn draw(lp: LPARAM) -> LRESULT {
         }
         CDDS_ITEMPREPAINT => {
             let i = cd.nmcd.dwItemSpec;
-            let row = ITEMS.with_borrow_mut(|v| {
-                let it = v.get_mut(i)?;
-                if it.icon < 0 { it.icon = icon_of(&it.orig, it.dir); }
+            let row = ITEMS.with(|c| {
+                let v = c.try_borrow().ok()?;
+                let it = v.get(i)?;
+                let fetch = (it.icon < 0).then(|| (it.orig.clone(), it.dir));
                 let name = it.orig.file_name().map_or_else(|| it.orig.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
-                Some((name, it.orig.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(), it.deleted, it.size, it.icon))
+                Some((name, it.orig.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(), it.deleted, it.size, it.icon, fetch))
             });
-            let Some((name, from, deleted, size, icon)) = row else { return CDRF_DODEFAULT as isize };
+            let Some((name, from, deleted, size, mut icon, fetch)) = row else { return CDRF_DODEFAULT as isize };
+            if let Some((orig, dir)) = fetch {
+                icon = icon_of(&orig, dir);
+                ITEMS.with(|c| if let Ok(mut v) = c.try_borrow_mut() {
+                    if let Some(it) = v.get_mut(i).filter(|it| it.orig == orig && it.dir == dir && it.icon < 0) {
+                        it.icon = icon;
+                    }
+                });
+            }
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             put(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
             let b = CreateSolidBrush(ui::listbg());

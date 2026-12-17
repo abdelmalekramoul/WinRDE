@@ -121,9 +121,15 @@ pub unsafe fn clear_cache(new_px: i32) {
     CACHE.with_borrow_mut(|m| m.clear());
 }
 
-pub(crate) unsafe fn ensure_cached(idx: i32, px: i32) -> *mut GpBitmap {
+/// Cache-only icon lookup (never invokes Shell COM); callers holding a `RefCell` across paint call `ensure_cached` first (#722).
+pub(crate) fn get_cached(idx: i32, px: i32) -> *mut GpBitmap {
     if idx < 0 { return ptr::null_mut(); }
-    if let Some(gp) = CACHE.with_borrow(|m| m.get(&idx).filter(|c| c.px == px).map(|c| c.gp)) { return gp; }
+    CACHE.with_borrow(|m| m.get(&idx).filter(|c| c.px == px).map_or(ptr::null_mut(), |c| c.gp))
+}
+
+pub(crate) unsafe fn ensure_cached(idx: i32, px: i32) -> *mut GpBitmap {
+    let hit = get_cached(idx, px);
+    if !hit.is_null() || idx < 0 { return hit; }
     let Some((_buf, gp)) = build_scaled(idx, px) else { return ptr::null_mut() };
     CACHE.with_borrow_mut(|m| { m.insert(idx, CachedIcon { px, gp, _buf }); });
     gp
