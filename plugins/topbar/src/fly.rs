@@ -92,6 +92,7 @@ struct AppEntry {
     is_store: bool,
     is_group: bool,
     loose: bool,
+    group: Option<String>, // the folder row it is listed under: its Start menu folder, or Windows Tools
 }
 
 impl AppEntry {
@@ -101,7 +102,8 @@ impl AppEntry {
         let path_str = wstr(&path);
         let is_store = path_str.starts_with("shell:");
         let is_group = path_str.starts_with(GROUP);
-        Self { name, lower, initials, path, path_str, is_store, is_group, loose }
+        let group = group_of(&path_str).map(str::to_string);
+        Self { name, lower, initials, path, path_str, is_store, is_group, loose, group }
     }
 }
 
@@ -1362,10 +1364,58 @@ mod group_tests {
         let p = |s: &str| format!(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\{s}");
         assert_eq!(super::group_of(&p(r"Git\Git Bash.lnk")), Some("Git"));
         assert_eq!(super::group_of(&p("Paint.lnk")), None);
-        let paths = vec!["group:Git".to_string(), p(r"Git\Git Bash.lnk"), p(r"Git\Git GUI.lnk"), p("Paint.lnk"), p(r"Solo\Solo.lnk")];
-        assert_eq!(super::grouped(&paths, vec![], ""), [0, 3, 4]); // a folder with one app has no row: the app is listed
-        assert_eq!(super::grouped(&paths, vec![], "Git"), [0, 1, 2, 3, 4]);
-        assert_eq!(super::grouped(&paths, vec![3], ""), [3, 0, 4]);
+        let paths = ["group:Git".to_string(), p(r"Git\Git Bash.lnk"), p(r"Git\Git GUI.lnk"), p("Paint.lnk"), p(r"Solo\Solo.lnk")];
+        let keys: Vec<(Option<&str>, Option<&str>)> = paths.iter().map(|p| (super::group_of(p), p.strip_prefix(super::GROUP))).collect();
+        assert_eq!(super::grouped(&keys, vec![], ""), [0, 3, 4]); // a folder with one app has no row: the app is listed
+        assert_eq!(super::grouped(&keys, vec![], "Git"), [0, 1, 2, 3, 4]);
+        assert_eq!(super::grouped(&keys, vec![3], ""), [3, 0, 4]);
+        // an entry listed under another folder than its own (a Windows tool): it opens with that folder's row
+        let keys = [(None, Some("Windows Tools")), (Some("Windows Tools"), None), (Some("Windows Tools"), None), (None, None)];
+        assert_eq!(super::grouped(&keys, vec![], ""), [0, 3]);
+        assert_eq!(super::grouped(&keys, vec![], "Windows Tools"), [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn the_list_leaves_out_what_windows_start_leaves_out() {
+        use super::Shown::*;
+        let w = r"c:\windows";
+        let lnk = |f, n, t| super::shown_like_windows(f, n, t, w, true); // a shortcut of the Start menu folders
+        let item = |f, n, t| super::shown_like_windows(f, n, t, w, false); // an Apps folder item or one of our own entries
+        // apps stay, wherever they sit
+        assert_eq!(lnk(None, "Bitwarden", r"c:\users\a\appdata\local\programs\bitwarden\bitwarden.exe"), App);
+        assert_eq!(lnk(Some("VideoLAN"), "VLC media player", r"c:\program files\videolan\vlc\vlc.exe"), App);
+        assert_eq!(item(None, "Calculator", "microsoft.windowscalculator_8wekyb3d8bbwe!app"), App);
+        assert_eq!(lnk(None, "Office", ""), App); // an advertised shortcut names no file
+        // ... also when they start a program of the Windows folder
+        assert_eq!(lnk(Some("Accessibility"), "Magnifier", r"c:\windows\system32\magnify.exe"), App);
+        assert_eq!(lnk(Some("Visual Studio 2026"), "Developer Command Prompt for VS", r"c:\windows\system32\cmd.exe"), App);
+        assert_eq!(lnk(None, "WSL", r"c:\windows\system32\wsl.exe"), App);
+        // manuals, web links, installers and uninstallers go
+        assert_eq!(lnk(Some("PuTTY (64-bit)"), "PuTTY Manual", r"c:\program files\putty\putty.chm"), No);
+        assert_eq!(lnk(Some("Python 3.12"), "Python 3.12 Manuals (64-bit)", r"c:\python312\doc\html\index.html"), No);
+        assert_eq!(item(Some("VideoLAN"), "Release Notes", r"{6d809377-6af0-444b-8957-a3773f02200e}\videolan\vlc\news.txt"), No);
+        assert_eq!(item(None, "Node.js website", "https://nodejs.org/"), No);
+        assert_eq!(item(None, "Nsight Redistributable", r"c:\programdata\nvidia\nsight.msi"), No);
+        assert_eq!(lnk(Some("ONLYOFFICE"), "Uninstall", r"c:\program files\onlyoffice\unins000.exe"), No);
+        assert_eq!(lnk(Some("Startup"), "Steam", r"c:\program files\steam\steam.exe"), No);
+        assert_eq!(lnk(None, "Administrative Tools", ""), No);
+        assert_eq!(item(None, "Windows Tools", "microsoft.windows.administrativetools"), No); // the folder row stands for it
+        // Windows' own tools: in Windows Tools
+        assert_eq!(lnk(Some("Administrative Tools"), "Services", r"c:\windows\system32\services.msc"), Tool);
+        assert_eq!(lnk(Some("System Tools"), "Command Prompt", r"c:\windows\system32\cmd.exe"), Tool);
+        assert_eq!(lnk(Some("Windows PowerShell"), "Windows PowerShell", r"c:\windows\system32\windowspowershell\v1.0\powershell.exe"), Tool);
+        assert_eq!(item(None, "Component Services", r"{1ac14e77-02e7-4e5d-b744-2eb1ae5198b7}\comexp.msc"), Tool);
+        assert_eq!(item(None, "Programs and Features", r"c:\windows\system32\appwiz.cpl"), Tool);
+        assert_eq!(item(None, "Windows App", r"c:\windowsapps\app.exe"), App); // "c:\windows" is not a prefix of "c:\windowsapps"
+    }
+
+    #[test]
+    fn apps_folder_ids_name_their_file() {
+        assert_eq!(super::apps_folder_target(r"C:\Tools\x.EXE").as_deref(), Some(r"c:\tools\x.exe"));
+        assert_eq!(super::apps_folder_target("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"), None);
+        assert_eq!(super::apps_folder_target("electron.app.Bitwarden"), None);
+        let win = std::env::var("SystemRoot").unwrap().to_lowercase();
+        assert_eq!(super::apps_folder_target(r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cmd.exe"), Some(format!(r"{win}\system32\cmd.exe")));
     }
 }
 
