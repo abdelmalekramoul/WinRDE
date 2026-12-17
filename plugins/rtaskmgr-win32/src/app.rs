@@ -64,6 +64,8 @@ pub struct Lay {
     pub perf_list: R,
     pub perf_items: Vec<R>,
     pub perf_main: R,
+    pub perf_content_h: f64,
+    pub perf_last_bottom: i32,
     pub setting_cards: Vec<(R, SettingId)>,
     /// Окно «Запустить новую задачу»: панель, поле ввода (настоящий контрол поверх), кнопки.
     pub run_panel: R,
@@ -248,6 +250,8 @@ impl App {
             perf_list: R::new(0, 0, 0, 0),
             perf_items: vec![],
             perf_main: R::new(0, 0, 0, 0),
+            perf_content_h: 0.0,
+            perf_last_bottom: 0,
             setting_cards: vec![],
             run_panel: R::new(0, 0, 0, 0),
             run_label: R::new(0, 0, 0, 0),
@@ -274,11 +278,16 @@ impl App {
         }
         match ui.page {
             Page::Performance => {
-                lay.perf_list = R::new(body.l, body.t, body.l + px(268.0), body.b);
+                let list_w = px(268.0).min((body.w() / 3).max(px(200.0)));
+                lay.perf_list = R::new(body.l, body.t, body.l + list_w, body.b);
                 let n = perf_kinds(d).len().max(1) as i32;
                 let item_h = px(76.0).min((body.h() - px(16.0)) / n); // при множестве устройств пункты сжимаются
                 lay.perf_items = (0..n).map(|i| R::new(lay.perf_list.l + px(6.0), body.t + px(8.0) + i * item_h, lay.perf_list.r - px(6.0), body.t + px(8.0) + (i + 1) * item_h)).collect();
                 lay.perf_main = R::new(lay.perf_list.r + px(24.0), body.t + px(16.0), body.r - px(24.0), body.b - px(12.0));
+                lay.vbar = R::new(lay.perf_list.r + px(1.0), lay.perf_main.t, body.r, lay.perf_main.b);
+                let pl = perf_layout(lay.perf_main, s, perf_metrics(d, ui.perf_sel));
+                lay.perf_content_h = pl.content_h as f64;
+                lay.perf_last_bottom = pl.last_bottom;
             }
             Page::Settings => {
                 let ids = [SettingId::Theme, SettingId::Tray, SettingId::Autostart, SettingId::Etw, SettingId::GpuTemp];
@@ -306,8 +315,17 @@ impl App {
         lay
     }
 
+    fn scroll_area_h(&self, ui: &Ui, lay: &Lay) -> f64 {
+        match ui.page {
+            Page::Performance => lay.perf_main.h() as f64,
+            _ if ui.has_table() => lay.rows_area.h() as f64,
+            _ => lay.body.h() as f64,
+        }
+    }
+
     fn content_height(&self, g: &G, ui: &Ui, lay: &Lay, d: &Data) -> f64 {
         match ui.page {
+            Page::Performance => lay.perf_content_h,
             Page::Insights => {
                 let w = (lay.body.w() - g.px(48.0)).min(g.px(900.0));
                 d.hints().iter().map(|h| (g.wrap_h(h, Font::Ui, w - g.px(32.0)) + g.px(34.0)) as f64).sum::<f64>() + g.px(32.0) as f64
@@ -335,7 +353,7 @@ impl App {
                 let g = G { dc: mem, s: self.scale, th: ui.th, fonts: &self.fonts };
                 let lay = self.compute_layout(&g, &ui, &d, w, h);
                 // прокрутка не должна выходить за содержимое
-                let area_h = if ui.has_table() { lay.rows_area.h() } else { lay.body.h() } as f64;
+                let area_h = self.scroll_area_h(&ui, &lay);
                 let max_scroll = (self.content_height(&g, &ui, &lay, &d) - area_h).max(0.0);
                 ui.scroll = ui.scroll.clamp(0.0, max_scroll);
                 g.fill(lay.client, ui.th.bg);
@@ -364,6 +382,14 @@ impl App {
                     }
                     t += &format!("toggle={},{},{},{}\ncols={:?}\n", lay.nav_toggle.l, lay.nav_toggle.t, lay.nav_toggle.r, lay.nav_toggle.b, lay.col_x);
                     t += &format!("run={},{},{},{}\nrunok={},{},{},{}\n", lay.run_panel.l, lay.run_panel.t, lay.run_panel.r, lay.run_panel.b, lay.run_ok.l, lay.run_ok.t, lay.run_ok.r, lay.run_ok.b);
+                    if ui.page == Page::Performance {
+                        t += &format!(
+                            "perf_main={},{},{},{}\nperf_vbar={},{},{},{}\nperf_content_h={:.0}\nperf_scroll={:.0}\nperf_max_scroll={:.0}\nperf_last_bottom={}\n",
+                            lay.perf_main.l, lay.perf_main.t, lay.perf_main.r, lay.perf_main.b,
+                            lay.vbar.l, lay.vbar.t, lay.vbar.r, lay.vbar.b,
+                            lay.perf_content_h, ui.scroll, max_scroll, lay.perf_last_bottom
+                        );
+                    }
                     let _ = std::fs::write(path, t);
                 }
                 ui.lay = Some(lay);
@@ -493,7 +519,12 @@ impl App {
             return lay.buttons.iter().find(|b| b.0.contains(x, y)).map_or(Hit::None, |b| Hit::Button(b.1));
         }
         match ui.page {
-            Page::Performance => lay.perf_items.iter().position(|r| r.contains(x, y)).map_or(Hit::None, Hit::PerfItem),
+            Page::Performance => {
+                if lay.perf_content_h > lay.perf_main.h() as f64 && lay.vbar.contains(x, y) && x >= lay.vbar.r - (12.0 * self.scale) as i32 {
+                    return Hit::VBar;
+                }
+                lay.perf_items.iter().position(|r| r.contains(x, y)).map_or(Hit::None, Hit::PerfItem)
+            }
             Page::Settings => lay.setting_cards.iter().position(|c| c.0.contains(x, y)).map_or(Hit::None, Hit::Setting),
             _ if ui.has_table() => {
                 if lay.header.contains(x, y) {
@@ -574,11 +605,14 @@ impl App {
         ui.hit = hit;
         if let Some((sy, s0)) = ui.drag
             && let Some(lay) = ui.lay.clone() {
-                let content = ui.rows.len() as f64 * (ROW_H * self.scale).round();
-                let area = lay.rows_area.h() as f64;
-                if content > area {
-                    let thumb = ((area / content) * area).max(24.0 * self.scale);
-                    ui.scroll = (s0 + (y - sy) as f64 * (content - area) / (area - thumb)).clamp(0.0, content - area);
+                let (content, area) = if ui.page == Page::Performance {
+                    (lay.perf_content_h, lay.perf_main.h() as f64)
+                } else {
+                    (ui.rows.len() as f64 * (ROW_H * self.scale).round(), lay.rows_area.h() as f64)
+                };
+                if content > area && area > 0.0 {
+                    let thumb = ((area / content) * area).max(24.0 * self.scale).min(area);
+                    ui.scroll = (s0 + (y - sy) as f64 * (content - area) / (area - thumb).max(1.0)).clamp(0.0, content - area);
                     redraw = true;
                 }
             }
@@ -710,7 +744,13 @@ impl App {
             Hit::PerfItem(i) => {
                 let kind = perf_kinds(&self.data.borrow()).get(i).copied();
                 if let Some(k) = kind {
-                    self.ui.borrow_mut().perf_sel = k;
+                    let mut ui = self.ui.borrow_mut();
+                    if ui.perf_sel != k {
+                        ui.perf_sel = k;
+                        ui.scroll = 0.0;
+                        ui.drag = None;
+                    }
+                    drop(ui);
                     self.data.borrow_mut().want_gpu_temp = matches!(k, PerfKind::Gpu(_)); // температура сразу, не ждать следующего такта
                 }
             }
@@ -784,6 +824,27 @@ impl App {
         {
             self.search.set_text(&text);
             self.on_search_changed();
+            return;
+        }
+        if page == Page::Performance {
+            let step = (ROW_H * 2.0 * self.scale).round();
+            let mut ui = self.ui.borrow_mut();
+            let (area, max_scroll) = ui.lay.as_ref().map_or((0.0, 0.0), |l| (l.perf_main.h() as f64, (l.perf_content_h - l.perf_main.h() as f64).max(0.0)));
+            let page_step = (area * 0.85).max(step);
+            let moved = match vk as i32 {
+                VK_DOWN => { ui.scroll = (ui.scroll + step).clamp(0.0, max_scroll); true }
+                VK_UP => { ui.scroll = (ui.scroll - step).clamp(0.0, max_scroll); true }
+                VK_NEXT => { ui.scroll = (ui.scroll + page_step).clamp(0.0, max_scroll); true }
+                VK_PRIOR => { ui.scroll = (ui.scroll - page_step).clamp(0.0, max_scroll); true }
+                VK_HOME => { ui.scroll = 0.0; true }
+                VK_END => { ui.scroll = max_scroll; true }
+                VK_F5 => { drop(ui); self.tick(); return; }
+                _ => false,
+            };
+            if moved {
+                drop(ui);
+                self.invalidate();
+            }
             return;
         }
         if !self.ui.borrow().has_table() || n == 0 {

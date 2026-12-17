@@ -235,16 +235,7 @@ impl App {
         }
 
         // полоса прокрутки
-        let content = ui.rows.len() as f64 * row_h as f64;
-        if content > area.h() as f64 {
-            let track = lay.vbar;
-            let thumb_h = ((area.h() as f64 / content) * track.h() as f64).max(g.px(24.0) as f64);
-            let max_scroll = content - area.h() as f64;
-            let ty = track.t as f64 + (ui.scroll / max_scroll) * (track.h() as f64 - thumb_h);
-            let active = ui.drag.is_some() || ui.hit == Hit::VBar;
-            let w = if active { g.px(6.0) } else { g.px(3.0) };
-            g.round(R::new(track.r - w - g.px(2.0), ty as i32, track.r - g.px(2.0), (ty + thumb_h) as i32), g.px(2.0), Some(th.dim.lerp(th.bg, if active { 0.0 } else { 0.35 })), None);
-        }
+        draw_vbar(g, lay.vbar, ui.rows.len() as f64 * row_h as f64, ui.scroll, ui.drag.is_some() || ui.hit == Hit::VBar);
     }
 
     // ---------------- «Что тормозит» ----------------
@@ -326,23 +317,25 @@ impl App {
 
         let m = lay.perf_main;
         let it = &items[sel_idx];
-        g.text(R::new(m.l, m.t, m.r - g.px(420.0), m.t + g.px(48.0)), &it.big_title, Font::Huge, th.text);
-        g.text_right(R::new(m.r - g.px(420.0), m.t + g.px(10.0), m.r, m.t + g.px(40.0)), &it.device, Font::Big, th.text);
+        let pl = perf_layout(m, g.s, it.metrics());
+        let sy = ui.scroll.round() as i32;
+        let shift = |r: R| R::new(r.l, r.t - sy, r.r, r.b - sy);
 
-        let frac = match it.layout {
-            GLayout::Single => 0.50,
-            GLayout::Stack => 0.50,
-            GLayout::Grid => 0.56,
-        };
-        let block_h = ((m.h() as f64 * frac) as i32).max(g.px(180.0));
-        let block = R::new(m.l, m.t + g.px(56.0), m.r, m.t + g.px(56.0) + block_h);
+        let clip = R::new(lay.perf_list.r + g.px(1.0), lay.body.t, lay.body.r, lay.body.b);
+        g.clip(clip);
+
+        let (title_r, dev_l) = split_header(m.l, m.r, g.text_w(&it.big_title, Font::Huge) + g.px(4.0), g.text_w(&it.device, Font::Big) + g.px(4.0), g.px(12.0));
+        g.text(shift(R::new(m.l, m.t, title_r, m.t + g.px(48.0))), &it.big_title, Font::Huge, th.text);
+        g.text_right(shift(R::new(dev_l, m.t + g.px(10.0), m.r, m.t + g.px(40.0))), &it.device, Font::Big, th.text);
+
+        let block = shift(pl.graph);
         self.draw_graph_block(g, it, block);
         g.text(R::new(m.l, block.b + g.px(2.0), m.l + g.px(200.0), block.b + g.px(20.0)), t!("60 секунд", "60 seconds", ja: "60 秒", pt: "60 segundos", zh: "60 秒", es: "60 segundos", de: "60 Sekunden", fr: "60 secondes", tr: "60 saniye", tw: "60 秒"), Font::Small, th.dim);
         g.text_right(R::new(m.r - g.px(100.0), block.b + g.px(2.0), m.r, block.b + g.px(20.0)), "0", Font::Small, th.dim);
-        let mut y = block.b + g.px(30.0);
         if let Some((cap, segs)) = &it.composition {
-            g.text(R::new(m.l, y, m.r, y + g.px(18.0)), cap, Font::Small, th.dim);
-            let br = R::new(m.l, y + g.px(22.0), m.r, y + g.px(22.0) + g.px(28.0));
+            let cy = pl.comp_y - sy;
+            g.text(R::new(m.l, cy, m.r, cy + g.px(18.0)), cap, Font::Small, th.dim);
+            let br = R::new(m.l, cy + g.px(22.0), m.r, cy + g.px(22.0) + g.px(28.0));
             g.fill(br, th.bg.lerp(th.text, 0.06));
             let mut x = br.l;
             for (frac, color) in segs {
@@ -351,31 +344,30 @@ impl App {
                 x += w;
             }
             g.frame(br, th.border);
-            y = br.b + g.px(18.0);
         }
         // крупные показатели слева и перечень сведений справа
-        let colw = g.px(200.0);
-        let cols = it.stat_cols.max(1);
-        let (mut bx, mut by) = (m.l, y);
+        let (mut bx, mut by) = (m.l, pl.stats_y - sy);
         for (i, (label, value)) in it.stats.iter().enumerate() {
-            if i > 0 && i % cols == 0 {
+            let col_i = i % pl.stat_cols;
+            if i > 0 && col_i == 0 {
                 bx = m.l;
                 by += g.px(66.0);
             }
-            g.text(R::new(bx, by, bx + colw, by + g.px(18.0)), label, Font::Small, th.dim);
-            g.text(R::new(bx, by + g.px(18.0), bx + colw + g.px(10.0), by + g.px(48.0)), value, Font::Big, th.text);
-            bx += colw + g.px(20.0);
+            let lbl_r = (bx + pl.col_w).min(m.r);
+            let val_r = if col_i + 1 < pl.stat_cols { (bx + pl.col_w + pl.col_gap - g.px(6.0)).min(m.r) } else { m.r };
+            g.text(R::new(bx, by, lbl_r, by + g.px(18.0)), label, Font::Small, th.dim);
+            g.text(R::new(bx, by + g.px(18.0), val_r, by + g.px(48.0)), value, Font::Big, th.text);
+            bx += pl.col_w + pl.col_gap;
         }
-        // the facts go right of the stats when there is room, otherwise below them: in a narrow window the value
-        // column used to start past the right edge and showed nothing (#170)
-        let stats_r = m.l + cols as i32 * (colw + g.px(20.0)) + g.px(40.0);
-        let (rx, mut ry) = if m.r - stats_r >= g.px(380.0) { (stats_r.max(m.r - g.px(520.0)), y) } else { (m.l, by + g.px(66.0)) };
-        let kw = g.px(230.0).min((m.r - rx) * 3 / 5);
+        let mut ry = pl.facts_y - sy;
         for (k, v) in &it.facts {
-            g.text(R::new(rx, ry, rx + kw, ry + g.px(22.0)), k, Font::Small, th.dim);
-            g.text(R::new(rx + kw, ry, m.r, ry + g.px(22.0)), v, Font::Small, th.text);
+            g.text(R::new(pl.facts_x, ry, pl.facts_x + pl.key_w, ry + g.px(22.0)), k, Font::Small, th.dim);
+            g.text(R::new(pl.facts_x + pl.key_w, ry, m.r, ry + g.px(22.0)), v, Font::Small, th.text);
             ry += g.px(22.0);
         }
+        g.unclip();
+
+        draw_vbar(g, lay.vbar, pl.content_h as f64, ui.scroll, ui.drag.is_some() || ui.hit == Hit::VBar);
     }
 
     /// Графики страницы: один большой, два друг под другом или сетка 2×N.
@@ -383,8 +375,9 @@ impl App {
         let gap = g.px(10.0);
         let one = |gs: &GraphSpec, rr: R| {
             let lab = g.px(18.0);
-            g.text(R::new(rr.l, rr.t, rr.r - g.px(120.0), rr.t + lab), &gs.label, Font::Small, g.th.dim);
-            g.text_right(R::new(rr.r - g.px(160.0), rr.t, rr.r, rr.t + lab), &gs.right, Font::Small, g.th.dim);
+            let (lbl_r, rhs_l) = split_header(rr.l, rr.r, g.text_w(&gs.label, Font::Small) + g.px(4.0), g.text_w(&gs.right, Font::Small) + g.px(4.0), g.px(8.0));
+            g.text(R::new(rr.l, rr.t, lbl_r, rr.t + lab), &gs.label, Font::Small, g.th.dim);
+            g.text_right(R::new(rhs_l, rr.t, rr.r, rr.t + lab), &gs.right, Font::Small, g.th.dim);
             draw_graph(g, R::new(rr.l, rr.t + lab + g.px(2.0), rr.r, rr.b), &gs.series, gs.ymax, true);
         };
         match it.layout {
@@ -468,6 +461,123 @@ impl App {
     }
 }
 
+fn draw_vbar(g: &G, track: R, content: f64, scroll: f64, active: bool) {
+    let area = track.h() as f64;
+    if content <= area || area <= 0.0 {
+        return;
+    }
+    let thumb_h = ((area / content) * area).max(g.px(24.0) as f64).min(area);
+    let max_scroll = content - area;
+    let ty = track.t as f64 + (scroll / max_scroll) * (area - thumb_h);
+    let w = if active { g.px(6.0) } else { g.px(3.0) };
+    g.round(R::new(track.r - w - g.px(2.0), ty as i32, track.r - g.px(2.0), (ty + thumb_h) as i32), g.px(2.0), Some(g.th.dim.lerp(g.th.bg, if active { 0.0 } else { 0.35 })), None);
+}
+
+/// Splits a horizontal header line `[l, r)` between a left title and a right label without needless ellipsis.
+pub(crate) fn split_header(l: i32, r: i32, left_w: i32, right_w: i32, gap: i32) -> (i32, i32) {
+    let avail = (r - l).max(0);
+    if avail <= gap {
+        let mid = l + avail / 2;
+        return (mid, mid);
+    }
+    let usable = avail - gap;
+    let lw = left_w.max(0);
+    let rw = right_w.max(0);
+    let left_alloc = if lw + rw <= usable || rw <= usable / 2 {
+        usable - rw
+    } else if lw <= usable / 2 {
+        lw
+    } else {
+        usable / 2
+    };
+    let left_r = l + left_alloc;
+    (left_r, left_r + gap)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PerfMetrics {
+    pub layout: GLayout,
+    pub has_composition: bool,
+    pub stats_count: usize,
+    pub stat_cols: usize,
+    pub facts_count: usize,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct PerfLayout {
+    pub graph: R,
+    pub comp_y: i32,
+    pub stats_y: i32,
+    pub stat_cols: usize,
+    pub col_w: i32,
+    pub col_gap: i32,
+    pub facts_x: i32,
+    pub facts_y: i32,
+    pub key_w: i32,
+    pub side_by_side: bool,
+    pub last_bottom: i32,
+    pub content_h: i32,
+    pub max_scroll: i32,
+}
+
+/// Pure geometry for the Performance right pane so drawing, scrolling, and DPI layout share one source of truth.
+pub fn perf_layout(vp: R, scale: f64, m: PerfMetrics) -> PerfLayout {
+    let px = |v: f64| (v * scale).round() as i32;
+    let frac = match m.layout {
+        GLayout::Single | GLayout::Stack => 0.50,
+        GLayout::Grid => 0.56,
+    };
+    let min_graph_h = match m.layout {
+        GLayout::Single => px(160.0),
+        GLayout::Stack => px(180.0),
+        GLayout::Grid => px(210.0),
+    };
+    let block_h = ((vp.h() as f64 * frac).round() as i32).max(min_graph_h);
+    let graph = R::new(vp.l, vp.t + px(56.0), vp.r, vp.t + px(56.0) + block_h);
+    let comp_y = graph.b + px(30.0);
+    let stats_y = if m.has_composition { comp_y + px(22.0) + px(28.0) + px(18.0) } else { comp_y };
+    let stat_cols = m.stat_cols.max(1);
+    let col_gap = px(20.0);
+    let col_w = px(200.0).min(((vp.w() - (stat_cols as i32 - 1) * col_gap) / stat_cols as i32).max(px(110.0)));
+    let stat_rows = m.stats_count.div_ceil(stat_cols) as i32;
+    let stats_bottom = if stat_rows == 0 { stats_y } else { stats_y + (stat_rows - 1) * px(66.0) + px(48.0) };
+    // the facts go right of the stats when there is room, otherwise below them: in a narrow window the value
+    // column used to start past the right edge and showed nothing (#170)
+    let stats_r = vp.l + stat_cols as i32 * (col_w + col_gap) + px(40.0);
+    let side_by_side = vp.r - stats_r >= px(380.0);
+    let (facts_x, facts_y) = if side_by_side {
+        (stats_r.max(vp.r - px(520.0)), stats_y)
+    } else {
+        (vp.l, if stat_rows == 0 { stats_y } else { stats_bottom + px(18.0) })
+    };
+    let key_w = px(230.0).min(((vp.r - facts_x) * 3 / 5).max(px(80.0)));
+    let facts_bottom = facts_y + m.facts_count as i32 * px(22.0);
+    let last_bottom = stats_bottom.max(facts_bottom);
+    let content_h = (last_bottom - vp.t + px(12.0)).max(0);
+    let max_scroll = (content_h - vp.h()).max(0);
+    PerfLayout { graph, comp_y, stats_y, stat_cols, col_w, col_gap, facts_x, facts_y, key_w, side_by_side, last_bottom, content_h, max_scroll }
+}
+
+pub fn perf_metrics(d: &Data, kind: PerfKind) -> PerfMetrics {
+    let kinds = perf_kinds(d);
+    let active = if kinds.contains(&kind) { kind } else { PerfKind::Cpu };
+    match active {
+        PerfKind::Cpu => PerfMetrics { layout: GLayout::Single, has_composition: false, stats_count: 6, stat_cols: 2, facts_count: 8 },
+        PerfKind::Mem => {
+            let mh = &d.hw_mem;
+            let facts_count = if mh.dimms.is_empty() {
+                0
+            } else {
+                4 + usize::from(!mh.kind().is_empty()) + usize::from(mh.dimms.first().is_some_and(|x| !x.mfr.is_empty()))
+            };
+            PerfMetrics { layout: GLayout::Single, has_composition: true, stats_count: 6, stat_cols: 2, facts_count }
+        }
+        PerfKind::Disk(_) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: 4, stat_cols: 2, facts_count: 5 },
+        PerfKind::Nic(_) => PerfMetrics { layout: GLayout::Single, has_composition: false, stats_count: 2, stat_cols: 2, facts_count: 3 },
+        PerfKind::Gpu(_) => PerfMetrics { layout: GLayout::Grid, has_composition: false, stats_count: 4, stat_cols: 2, facts_count: 5 },
+    }
+}
+
 fn agg_value(d: &Data, m: Metric) -> f64 {
     match m {
         Metric::Cpu => d.cpu_total as f64,
@@ -518,7 +628,7 @@ pub struct GraphSpec<'a> {
     pub ymax: f32,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GLayout {
     Single,
     Stack,
@@ -603,7 +713,7 @@ pub fn perf_items(d: &Data) -> Vec<PerfItem<'_>> {
     let speed = si.base_mhz as f32 * d.sample.cpu_perf.max(1.0) / 100.0 / 1000.0;
     let total = d.sys.total_memory();
     let used = d.sys.used_memory();
-    let cpu_brand = d.sys.cpus().first().map_or(String::new(), |c| c.brand().to_string());
+    let cpu_brand = d.sys.cpus().first().map_or(String::new(), |c| c.brand().trim().to_string());
     let m = &d.meminfo;
     let ms = |x: f64| tf!("{} МБ/с", "{} MB/s", ja: "{} MB/秒", pt: "{} MB/s", zh: "{} MB/s", fr: "{} Mo/s", tr: "{} MB/sn", dec(x / 1_048_576.0, 1));
     let gspec = |label: &str, right: &str, q, color, ymax| GraphSpec { label: label.into(), right: right.into(), series: vec![(q, color)], ymax };
@@ -833,6 +943,18 @@ pub fn perf_items(d: &Data) -> Vec<PerfItem<'_>> {
     v
 }
 
+impl PerfItem<'_> {
+    pub fn metrics(&self) -> PerfMetrics {
+        PerfMetrics {
+            layout: self.layout,
+            has_composition: self.composition.is_some(),
+            stats_count: self.stats.len(),
+            stat_cols: self.stat_cols,
+            facts_count: self.facts.len(),
+        }
+    }
+}
+
 /// «10-19-2026» (месяц-день-год, как хранит драйвер) -> «19.10.2026».
 pub fn ru_date(s: &str) -> String {
     let p: Vec<&str> = s.split(['-', '/']).collect();
@@ -912,5 +1034,74 @@ mod tests {
     fn driver_date_is_converted_to_russian_order() {
         assert_eq!(ru_date("10-19-2026"), "19.10.2026");
         assert_eq!(ru_date("garbage"), "garbage");
+    }
+
+    #[test]
+    fn perf_metrics_match_built_perf_items_for_every_kind() {
+        let mut d = Data::new(crate::store::Settings::default());
+        d.disks = vec![disk(0, "C:")];
+        d.nics = vec![nic("Realtek PCIe GbE Family Controller")];
+        d.gpus = vec![gpu("AMD Radeon(TM) Graphics", 0x1002)];
+        for item in perf_items(&d) {
+            assert_eq!(perf_metrics(&d, item.kind), item.metrics(), "mismatch for {:?}", item.kind);
+        }
+    }
+
+    #[test]
+    fn perf_layout_reaches_all_rows_across_window_sizes_and_dpi() {
+        let mut d = Data::new(crate::store::Settings::default());
+        d.disks = vec![disk(0, "D:")];
+        d.nics = vec![nic("Realtek PCIe GbE Family Controller")];
+        d.gpus = vec![gpu("AMD Radeon(TM) Graphics", 0x1002)];
+        let kinds = perf_kinds(&d);
+
+        // Restored (~870x565), default (1000x740), intermediate (1280x800), and maximized (1920x1040) across 100%-200% DPI.
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let px = |v: f64| (v * scale).round() as i32;
+            for (win_w, win_h, nav_open) in [(870.0, 565.0, false), (870.0, 565.0, true), (1000.0, 740.0, false), (1280.0, 800.0, false), (1920.0, 1040.0, false)] {
+                let cw = px(win_w - 16.0);
+                let ch = px(win_h - 39.0);
+                let nav_w = px(if nav_open { NAV_W_OPEN } else { NAV_W });
+                let body = R::new(nav_w, px(BAND_H), cw, ch);
+                let list_w = px(268.0).min((body.w() / 3).max(px(200.0)));
+                let vp = R::new(body.l + list_w + px(24.0), body.t + px(16.0), body.r - px(24.0), body.b - px(12.0));
+
+                for &kind in &kinds {
+                    let pl = perf_layout(vp, scale, perf_metrics(&d, kind));
+                    assert!(pl.content_h >= 0 && pl.max_scroll >= 0);
+                    // Scrolling to max_scroll must bring the bottom of the last stat/fact inside the viewport.
+                    assert!(pl.last_bottom - pl.max_scroll <= vp.b, "clipped {kind:?} at {win_w}x{win_h} scale={scale}");
+                    // 2-column stats must stay within the viewport horizontally even when nav is expanded.
+                    let right_col_l = vp.l + (pl.stat_cols as i32 - 1) * (pl.col_w + pl.col_gap);
+                    assert!(right_col_l < vp.r, "stat col off-screen for {kind:?} at {win_w}x{win_h} nav_open={nav_open}");
+                    // At 870x565, CPU, Disk, and GPU overflow vertically and therefore expose scroll range.
+                    if win_w == 870.0 && win_h == 565.0 && !nav_open && matches!(kind, PerfKind::Cpu | PerfKind::Disk(_) | PerfKind::Gpu(_)) {
+                        assert!(pl.max_scroll > 0, "expected scroll for {kind:?} at 870x565 scale={scale}");
+                        assert!(!pl.side_by_side);
+                    }
+                    // Maximized 1920x1040 places facts beside stats and fits without needing a scrollbar.
+                    if win_w == 1920.0 && win_h == 1040.0 {
+                        assert!(pl.side_by_side, "expected side-by-side facts for {kind:?} when maximized");
+                        assert_eq!(pl.max_scroll, 0, "maximized {kind:?} should fit without scrolling");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn split_header_keeps_short_titles_and_labels_untruncated() {
+        // "Disk 0 (D:)" (130 px) + "WHALEKOM SSD 256GB" (210 px) in 490 px: both fit cleanly
+        let (lr, rl) = split_header(0, 490, 130, 210, 12);
+        assert!(lr >= 130 && 490 - rl >= 210 && rl - lr == 12);
+        // "Dedicated GPU memory usage" (175 px) + "1.0 GB" (40 px) in 240 px: both fit cleanly
+        let (lr, rl) = split_header(0, 240, 175, 40, 8);
+        assert!(lr >= 175 && 240 - rl >= 40 && rl - lr == 8);
+        // Overflow on left while right is small: right stays intact, left gets all remaining width
+        let (lr, rl) = split_header(0, 240, 220, 40, 8);
+        assert_eq!((lr, rl), (192, 200));
+        // Overflow on both sides: splits evenly without overlap
+        let (lr, rl) = split_header(0, 490, 300, 300, 12);
+        assert_eq!((lr, rl), (239, 251));
     }
 }
